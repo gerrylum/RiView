@@ -341,6 +341,18 @@ class TurnDistance {
   DateTime? _at;
   double _pending = 0;
 
+  /// when [value] was last brought up to date
+  DateTime? get at => _at;
+
+  /// [value] carried on to [now] at [speed] m/s (at most [maxAhead] s), for drawing between
+  /// model frames
+  double valueAt(DateTime now, double speed, {double maxAhead = 0.25}) {
+    final a = _at;
+    if (a == null || !value.isFinite) return value;
+    final dt = (now.difference(a).inMicroseconds / 1e6).clamp(0.0, maxAhead).toDouble();
+    return value - max(0.0, speed) * dt;
+  }
+
   /// a message from navd (null: no route); [speed] makes up for how old its distance is
   void measured(double? metres, DateTime now, {double speed = 0}) {
     if (metres == null || !metres.isFinite) {
@@ -375,6 +387,22 @@ class TurnDistance {
       _pending -= step;
     }
   }
+}
+
+/// the glow pulse that runs along the chevrons, in the turn's direction: one sweep over
+/// [pulseSweep] s, then a [pulsePause] s rest
+const pulseSweep = 1.4;
+const pulsePause = 0.4;
+const pulseWidth = 0.85;  // in chevrons
+
+/// how much the pulse is on the chevron [index] of [count] (in the route's order) at [t] s, 0..1
+double chevronPulse(int index, int count, double t) {
+  if (count <= 0) return 0;
+  final cycle = t % (pulseSweep + pulsePause);
+  if (cycle > pulseSweep) return 0;
+  final centre = -1.0 + (count + 2.0) * cycle / pulseSweep;
+  final d = (index - centre) / pulseWidth;
+  return exp(-d * d);
 }
 
 /// a value that follows its input with a time constant of [tau] seconds

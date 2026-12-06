@@ -6,6 +6,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:opview/common/transformations.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/nav/nav_guidance.dart';
@@ -13,6 +14,10 @@ import 'package:opview/services/nav/nav_guidance.dart';
 const navChevronFace = Color(0xFF3D8BFF);
 const navChevronSide = Color(0xFF1E56B8);
 const navChevronEdge = Color(0xFFA9D0FF);
+// where the pulse is on a chevron
+const navPulseFace = Color(0xFFE2F0FF);
+const navPulseSide = Color(0xFF4E90F5);
+const navPulseHalo = Color(0xFF6FB0FF);
 const navLaneGood = Color(0xFF22C55E);
 const navLaneGoodEdge = Color(0xFFB6F5CC);
 const navLaneOther = Color(0xFF2A2F35);
@@ -30,13 +35,77 @@ IconData laneArrowIcon(String direction) => switch (direction) {
       _ => Icons.straight,
     };
 
+/// the guidance over the camera: repaints every frame while the chevrons show (the pulse, and
+/// the chevrons carried on by the truck's speed between the model's 20 frames a second), and
+/// only with the model otherwise
+class NavGuidanceLayer extends StatefulWidget {
+  final UIState state;
+  final List<List<double>> carSpaceTransform;
+  final double scale;
+
+  const NavGuidanceLayer({super.key, required this.state, required this.carSpaceTransform, required this.scale});
+
+  @override
+  State<NavGuidanceLayer> createState() => _NavGuidanceLayerState();
+}
+
+class _NavGuidanceLayerState extends State<NavGuidanceLayer> with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  final _time = ValueNotifier<Duration>(Duration.zero);
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker((elapsed) => _time.value = elapsed);
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(NavGuidanceLayer old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  /// animate only while the chevrons show
+  void _sync() {
+    final st = widget.state;
+    final want = turnShape(st.navManeuverType, st.navManeuverModifier) != null && turnGuidanceOpacity(st.navTurn.value) > 0;
+    if (want && !_ticker.isActive) {
+      _ticker.start();
+    } else if (!want && _ticker.isActive) {
+      _ticker.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _time.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        painter: NavGuidancePainter(
+          state: widget.state,
+          carSpaceTransform: widget.carSpaceTransform,
+          scale: widget.scale,
+          time: _time,
+        ),
+      );
+}
+
 class NavGuidancePainter extends CustomPainter {
   final UIState state;
   final List<List<double>> carSpaceTransform;
   final double scale;  // screen height / 1080
+  /// the animation's clock: the pulse runs on it, and each tick repaints
+  final ValueListenable<Duration>? time;
   final int _version;
 
-  NavGuidancePainter({required this.state, required this.carSpaceTransform, required this.scale}) : _version = state.version;
+  NavGuidancePainter({required this.state, required this.carSpaceTransform, required this.scale, this.time})
+      : _version = state.version,
+        super(repaint: time);
 
   double get _ground => state.calibHeight.isNotEmpty ? state.calibHeight[0] : heightInit;
 
@@ -73,27 +142,39 @@ class NavGuidancePainter extends CustomPainter {
       _lanePanels(canvas, lanes, advice);
       if (advice.move != 0 && view != null) _moveOver(canvas, view, advice.move);
     }
-    final opacity = turnGuidanceOpacity(distance);
-    if (shape != null && opacity > 0) _turnChevrons(canvas, distance, shape, opacity);
+    // between the model's frames the chevrons are carried on by the truck's speed
+    final now = state.navTurn.valueAt(state.clock(), state.vEgo);
+    final opacity = turnGuidanceOpacity(now);
+    if (shape != null && opacity > 0) _turnChevrons(canvas, size, now, shape, opacity);
   }
 
   // -- the turn --
 
-  void _turnChevrons(Canvas canvas, double distance, TurnShape turn, double opacity) {
+  void _turnChevrons(Canvas canvas, Size size, double distance, TurnShape turn, double opacity) {
     final ground = _ground;
     final spots = turnChevrons(SmoothedPath.xs, state.navPath.ys, distance, turn);
+    // the ones on screen, in the route's order: the pulse runs along them, into the turn
+    final screen = Offset.zero & size;
+    final shown = <(double, double, double, double)>[];  // x, y, heading, how much it shows
+    for (final (x, y, h) in spots) {
+      final (_, _, show) = chevronSolid(x, y, ground - chevronHover, h);
+      final at = _project([x, y, ground - chevronHover]);
+      if (show * opacity <= 0.02 || at == null || !screen.inflate(40 * scale).contains(at)) continue;
+      shown.add((x, y, h, show * opacity));
+    }
+    final t = (time?.value.inMicroseconds ?? 0) / 1e6;
+    final pulsed = [
+      for (var i = 0; i < shown.length; i++) (shown[i], chevronPulse(i, shown.length, t)),
+    ];
     // furthest first, so nearer ones cover them
-    final solids = [
-      for (final (x, y, h) in spots) chevronSolid(x, y, ground - chevronHover, h),
-    ]..sort((a, b) => b.$1[0][0].compareTo(a.$1[0][0]));
-    for (final (front, back, show) in solids) {
-      final alpha = show * opacity;
-      if (alpha <= 0.02) continue;
-      _solid(canvas, front, back, alpha);
+    pulsed.sort((a, b) => b.$1.$1.compareTo(a.$1.$1));
+    for (final ((x, y, h, alpha), p) in pulsed) {
+      final (front, back, _) = chevronSolid(x, y, ground - chevronHover, h, size: 1 + 0.18 * p);
+      _solid(canvas, front, back, alpha * (0.8 + 0.2 * p), pulse: p);
     }
   }
 
-  void _solid(Canvas canvas, List<List<double>> front, List<List<double>> back, double alpha, {double edge = 3}) {
+  void _solid(Canvas canvas, List<List<double>> front, List<List<double>> back, double alpha, {double edge = 3, double pulse = 0}) {
     final face = _polygon(front);
     if (face == null) return;
     final sides = <Path>[];
@@ -103,22 +184,31 @@ class NavGuidancePainter extends CustomPainter {
       if (side == null) return;
       sides.add(side);
     }
+    // the pulse's halo: a wide soft bloom, only on the one or two chevrons it's on
+    if (pulse > 0.05) {
+      canvas.drawPath(
+        face,
+        Paint()
+          ..color = navPulseHalo.withValues(alpha: (pulse * alpha * 1.2).clamp(0.0, 1.0).toDouble())
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 22 * scale),
+      );
+    }
     final glow = Paint()
       ..color = navChevronFace.withValues(alpha: 0.55 * alpha)
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, 9 * scale);
     canvas.drawPath(face, glow);
-    final sidePaint = Paint()..color = navChevronSide.withValues(alpha: alpha);
+    final sidePaint = Paint()..color = Color.lerp(navChevronSide, navPulseSide, pulse)!.withValues(alpha: alpha);
     for (final s in sides) {
       canvas.drawPath(s, sidePaint);
     }
-    canvas.drawPath(face, Paint()..color = navChevronFace.withValues(alpha: alpha));
+    canvas.drawPath(face, Paint()..color = Color.lerp(navChevronFace, navPulseFace, pulse)!.withValues(alpha: alpha));
     canvas.drawPath(
       face,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = edge * scale
         ..strokeJoin = StrokeJoin.round
-        ..color = navChevronEdge.withValues(alpha: alpha),
+        ..color = Color.lerp(navChevronEdge, Colors.white, pulse)!.withValues(alpha: alpha),
     );
   }
 
@@ -200,7 +290,7 @@ class NavGuidancePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(NavGuidancePainter old) =>
-      old._version != _version || old.carSpaceTransform != carSpaceTransform || old.scale != scale;
+      old._version != _version || old.carSpaceTransform != carSpaceTransform || old.scale != scale || old.time != time;
 }
 
 /// what the model sees around the truck, 15 m ahead

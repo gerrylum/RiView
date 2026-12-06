@@ -209,9 +209,11 @@ class EnhancedLayout extends StatelessWidget {
 
             // while navigating: 3D chevrons into the next turn, and which lanes to be in
             if (shows(DriveSection.turnArrows) && navGuidanceWanted(st))
-              CustomPaint(
+              NavGuidanceLayer(
                 key: const ValueKey('navGuidance'),
-                painter: NavGuidancePainter(state: st, carSpaceTransform: frame.carToScreen, scale: h / 1080.0),
+                state: st,
+                carSpaceTransform: frame.carToScreen,
+                scale: h / 1080.0,
               ),
 
             // fade out the bottom of the overlay, as the comma four does

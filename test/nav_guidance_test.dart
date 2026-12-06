@@ -141,6 +141,27 @@ void main() {
       expect(d.value, double.infinity);
     });
 
+    test('between model frames the distance is carried on by the truck\'s speed, a little way at most', () {
+      final d = TurnDistance();
+      final t0 = DateTime(2026, 12, 6, 12);
+      d.measured(100, t0);
+      expect(d.valueAt(t0.add(const Duration(milliseconds: 100)), 10), closeTo(99, 1e-9));
+      expect(d.valueAt(t0.add(const Duration(seconds: 1)), 10), closeTo(97.5, 1e-9));  // no more than 0.25 s ahead
+      expect(d.at, t0);
+      expect(TurnDistance().valueAt(t0, 10), double.infinity);
+    });
+
+    test('the pulse runs along the chevrons in the route\'s order, then rests', () {
+      // halfway through the sweep it's on the middle one of five (the band runs from just before the first to just after the last)
+      expect(chevronPulse(2, 5, pulseSweep * 3 / 7), closeTo(1.0, 1e-9));
+      expect(chevronPulse(0, 5, pulseSweep * 3 / 7), lessThan(0.01));
+      expect(chevronPulse(0, 5, pulseSweep / 7), closeTo(1.0, 1e-9));
+      expect(chevronPulse(4, 5, pulseSweep / 7), lessThan(0.01));
+      expect(chevronPulse(2, 5, pulseSweep + pulsePause / 2), 0);                 // resting
+      expect(chevronPulse(0, 5, pulseSweep + pulsePause + pulseSweep / 7), closeTo(1.0, 1e-9));  // and again
+      expect(chevronPulse(0, 0, 0.5), 0);
+    });
+
     test('the road ahead is steadied: one jumpy model frame barely moves a far bend', () {
       final p = SmoothedPath();
       final t0 = DateTime(2026, 12, 6, 12);

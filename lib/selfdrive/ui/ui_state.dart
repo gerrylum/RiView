@@ -255,6 +255,10 @@ class UIState extends ChangeNotifier {
   /// its messages (the 3D turn chevrons are placed from it)
   final navTurn = TurnDistance();
 
+  /// the path ahead and the lane lines at the lane panels, steadied for the 3D guidance
+  final navPath = SmoothedPath();
+  final navPanelLines = SmoothedLaneLines();
+
   /// navd's route as (lat, lon), thinned by webrtcd; empty without a route
   List<(double, double)> navRoute = const [];
 
@@ -421,7 +425,12 @@ class UIState extends ChangeNotifier {
     final target = allowThrottle ? 1.0 : 0.0;
     throttleBlend = throttleBlend + k * (target - throttleBlend);
 
-    navTurn.advance(vEgo, clock());
+    final now = clock();
+    navTurn.advance(vEgo, now);
+    if (navigating) {
+      navPath.update(pathX, pathY, now);
+      navPanelLines.update(laneLineX, laneLineY, laneLineProbs, lanePanelAhead, now);
+    }
 
     _recordHistory();
     _notify();  // data-driven: render on modelV2 arrival
@@ -654,7 +663,7 @@ class UIState extends ChangeNotifier {
     navDistanceRemaining = (data['distanceRemaining'] as num?)?.toDouble() ?? 0.0;
     navTimeRemaining = (data['timeRemaining'] as num?)?.toDouble() ?? 0.0;
     navLanes = parseNavLanes(data['lanes']);
-    navTurn.measured(navManeuverDistance, clock());
+    navTurn.measured(navManeuverDistance, clock(), speed: vEgo);
   }
 
   /// [[lat, lon], ...] from webrtcd's opview_slim, or navd's own [{latitude, longitude}, ...]

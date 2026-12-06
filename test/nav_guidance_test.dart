@@ -115,18 +115,55 @@ void main() {
       expect(chevronSolid(4, 2, -1.0, pi / 2).$3, 0.0);   // reached
     });
 
-    test('the distance follows navd and the truck\'s speed in between', () {
+    test('the distance follows the truck\'s speed, and takes up navd\'s corrections gradually', () {
       final d = TurnDistance();
       final t0 = DateTime(2026, 12, 6, 12);
       d.measured(100, t0);
       d.advance(10, t0.add(const Duration(milliseconds: 500)));
       expect(d.value, closeTo(95, 1e-9));
+      // navd says 1 m further: not a jump, a little each frame
       d.measured(96, t0.add(const Duration(milliseconds: 500)));
-      expect(d.value, closeTo(95.35, 1e-9));
-      d.measured(300, t0.add(const Duration(seconds: 1)));  // a new route: straight there
+      expect(d.value, closeTo(95, 1e-9));
+      d.advance(0, t0.add(const Duration(milliseconds: 1500)));
+      expect(d.value, closeTo(95.5, 1e-9));  // half of it over a second (settles over 2 s)
+      d.advance(0, t0.add(const Duration(milliseconds: 1550)));
+      expect(d.value, closeTo(95.5125, 1e-9));
+      // a big difference is still taken up no faster than 4 m/s
+      d.measured(130, t0.add(const Duration(milliseconds: 1550)));
+      d.advance(0, t0.add(const Duration(milliseconds: 2550)));
+      expect(d.value, closeTo(99.5125, 1e-9));
+      // navd's distance is from a moment ago: at speed it counts as that much nearer
+      final e = TurnDistance()..measured(100, t0, speed: 20);
+      expect(e.value, closeTo(90, 1e-9));
+      d.measured(300, t0.add(const Duration(seconds: 3)));  // a new route: straight there
       expect(d.value, 300);
-      d.measured(null, t0.add(const Duration(seconds: 2)));
+      d.measured(null, t0.add(const Duration(seconds: 4)));
       expect(d.value, double.infinity);
+    });
+
+    test('the road ahead is steadied: one jumpy model frame barely moves a far bend', () {
+      final p = SmoothedPath();
+      final t0 = DateTime(2026, 12, 6, 12);
+      final xs = _straight(34, 3.0);
+      p.update(xs, List.filled(34, 0.0), t0);
+      expect(p.ys.every((y) => y == 0), isTrue);
+      // the next frame (50 ms on) says the road ahead is 1.5 m further right everywhere
+      p.update(xs, List.filled(34, 1.5), t0.add(const Duration(milliseconds: 50)));
+      expect(p.ys[10], closeTo(1.5 * (1 - exp(-0.05 / SmoothedPath.tau)), 1e-9));
+      // past the model's end it carries on in the path's overall direction
+      final q = SmoothedPath()..update(_straight(11, 3.0), List.generate(11, (i) => i * 0.3), t0);
+      expect(q.ys[SmoothedPath.xs.indexOf(100.0)], closeTo(10.0, 1e-9));
+    });
+
+    test('the lane lines at the panels are steadied too, and dropped when not seen', () {
+      final l = SmoothedLaneLines();
+      final t0 = DateTime(2026, 12, 6, 12);
+      final xs = List.generate(4, (_) => _straight(34, 3.0));
+      List<List<double>> at(double shift) => [for (final y in [-5.4, -1.8, 1.8, 5.4]) List.filled(34, y + shift)];
+      l.update(xs, at(0), [0.9, 0.9, 0.9, 0.1], 42, t0);
+      expect(l.ys, [-5.4, -1.8, 1.8, null]);
+      l.update(xs, at(0.5), [0.9, 0.9, 0.9, 0.1], 42, t0.add(const Duration(milliseconds: 50)));
+      expect(l.ys[1]!, closeTo(-1.8 + 0.5 * (1 - exp(-0.05 / SmoothedLaneLines.tau)), 1e-9));
     });
   });
 

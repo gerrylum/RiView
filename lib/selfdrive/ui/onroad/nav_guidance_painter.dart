@@ -18,8 +18,7 @@ const navLaneGoodEdge = Color(0xFFB6F5CC);
 const navLaneOther = Color(0xFF2A2F35);
 const navLaneOtherEdge = Color(0xFF9AA3AD);
 
-/// the lane panels hang this far ahead and this high, over the lanes the model sees
-const lanePanelAhead = 42.0;
+/// the lane panels hang this high, over the lanes the model sees ([lanePanelAhead] ahead)
 const lanePanelHeight = 5.4;
 
 /// a lane arrow as an icon
@@ -82,7 +81,7 @@ class NavGuidancePainter extends CustomPainter {
 
   void _turnChevrons(Canvas canvas, double distance, TurnShape turn, double opacity) {
     final ground = _ground;
-    final spots = turnChevrons(state.pathX, state.pathY, distance, turn);
+    final spots = turnChevrons(SmoothedPath.xs, state.navPath.ys, distance, turn);
     // furthest first, so nearer ones cover them
     final solids = [
       for (final (x, y, h) in spots) chevronSolid(x, y, ground - chevronHover, h),
@@ -129,7 +128,7 @@ class NavGuidancePainter extends CustomPainter {
     final ground = _ground;
     const x = lanePanelAhead;
     // the lanes the model sees at the panels' distance: between which of its lines
-    final lineYs = [for (var i = 0; i < 4; i++) state.laneLineProbs[i] >= 0.5 ? lineYAt(state.laneLineX[i], state.laneLineY[i], x) : null];
+    final lineYs = state.navPanelLines.ys;
     for (final (offset, a, b) in const [(-1, 0, 1), (0, 1, 2), (1, 2, 3)]) {
       final ya = lineYs[a], yb = lineYs[b];
       if (ya == null || yb == null) continue;

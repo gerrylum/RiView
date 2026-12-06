@@ -18,6 +18,9 @@ const chevronSpacing = 4.5;       // m along the route
 const chevronRunOut = 30.0;       // m down the new road
 const chevronNearFade = (5.0, 12.0);  // fully gone at 5 m, fully there at 12 m
 
+/// the lane panels hang this far ahead
+const lanePanelAhead = 42.0;
+
 /// one lane of navInstruction.lanes (Mapbox's lane guidance), leftmost first
 class NavLane {
   final List<String> directions;  // straight, left, right, slightLeft, slightRight, none
@@ -320,37 +323,110 @@ LaneAdvice adviseLanes(List<NavLane> lanes, LaneView? view) {
   return LaneAdvice(you: first == last ? first : null, range: range, move: move, ownValid: ownValid);
 }
 
-// -- the distance to the turn, smoothed --
+// -- smoothing: the distance to the turn, the road ahead, the lane lines --
 
-/// navd says how far the turn is twice a second, from GPS; between its messages the truck's own
-/// speed carries the distance down, so the chevrons don't jump
+/// how long the truck's GPS-based distance from navd lags behind (navd runs once a second)
+const navdLag = 0.5;
+
+/// navd says how far the turn is about once a second, from GPS. Between its messages the
+/// truck's own speed carries the distance down; each new message's difference is then taken
+/// up gradually (over [settle] seconds, at most [maxRate] m/s) instead of all at once, so the
+/// chevrons glide rather than jump. A difference of over [snap] m (a new route) is taken at once
 class TurnDistance {
+  static const settle = 2.0;
+  static const maxRate = 4.0;
+  static const snap = 60.0;
+
   double value = double.infinity;
   DateTime? _at;
+  double _pending = 0;
 
-  /// a message from navd (null: no route)
-  void measured(double? metres, DateTime now) {
+  /// a message from navd (null: no route); [speed] makes up for how old its distance is
+  void measured(double? metres, DateTime now, {double speed = 0}) {
     if (metres == null || !metres.isFinite) {
       value = double.infinity;
       _at = null;
+      _pending = 0;
       return;
     }
-    if (!value.isFinite || (metres - value).abs() > 30) {
-      value = metres;
+    final target = metres - max(0.0, speed) * navdLag;
+    if (!value.isFinite || (target - value).abs() > snap) {
+      value = target;
+      _pending = 0;
     } else {
-      value += 0.35 * (metres - value);
+      _pending = target - value;
     }
-    _at = now;
+    _at ??= now;
   }
 
   /// the truck moved on at [speed] m/s
-  void advance(double speed, DateTime now) => _advanceTo(now, speed);
-
-  void _advanceTo(DateTime now, double speed) {
+  void advance(double speed, DateTime now) {
     final at = _at;
     if (at == null || !value.isFinite) return;
     final dt = now.difference(at).inMicroseconds / 1e6;
-    if (dt > 0 && dt < 2) value -= max(0.0, speed) * dt;
     _at = now;
+    if (dt <= 0 || dt > 2) return;
+    value -= max(0.0, speed) * dt;
+    if (_pending != 0) {
+      var step = _pending * min(1.0, dt / settle);
+      final cap = maxRate * dt;
+      step = step.clamp(-cap, cap).toDouble();
+      value += step;
+      _pending -= step;
+    }
+  }
+}
+
+/// a value that follows its input with a time constant of [tau] seconds
+double smoothToward(double current, double target, double dt, double tau) =>
+    current + (target - current) * (1 - exp(-max(0.0, dt) / tau));
+
+/// the openpilot path ahead, steadied: resampled every [step] m to [length] m (straight on past
+/// the model's own end, along its overall direction) and each point eased over [tau] s, so the
+/// small wobble of each new model frame doesn't swing a bend placed 100 m away
+class SmoothedPath {
+  static const step = 4.0;
+  static const length = 160.0;
+  static const tau = 0.6;
+  static final xs = List<double>.generate((length / step).round() + 1, (i) => i * step, growable: false);
+
+  final ys = List<double>.filled(xs.length, 0.0);
+  bool _have = false;
+  DateTime? _at;
+
+  void update(List<double> pathX, List<double> pathY, DateTime now) {
+    final n = min(pathX.length, pathY.length);
+    if (n < 2 || pathX[n - 1] - pathX[0] < 1) return;
+    final at = _at;
+    final dt = at == null ? 0.0 : now.difference(at).inMicroseconds / 1e6;
+    _at = now;
+    final fresh = !_have || dt > 2;
+    _have = true;
+    final slope = (pathY[n - 1] - pathY[0]) / (pathX[n - 1] - pathX[0]);
+    for (var i = 0; i < xs.length; i++) {
+      final x = xs[i];
+      final y = x <= pathX[0]
+          ? pathY[0]
+          : (x >= pathX[n - 1] ? pathY[n - 1] + slope * (x - pathX[n - 1]) : lineYAt(pathX, pathY, x) ?? pathY[n - 1]);
+      ys[i] = fresh ? y : smoothToward(ys[i], y, dt, tau);
+    }
+  }
+}
+
+/// the lane lines where the lane panels hang, steadied the same way (null: not seen there)
+class SmoothedLaneLines {
+  static const tau = 0.5;
+  final ys = List<double?>.filled(4, null);
+  DateTime? _at;
+
+  void update(List<List<double>> lineX, List<List<double>> lineY, List<double> probs, double x, DateTime now) {
+    final at = _at;
+    final dt = at == null ? 0.0 : now.difference(at).inMicroseconds / 1e6;
+    _at = now;
+    for (var i = 0; i < 4; i++) {
+      final y = i < probs.length && probs[i] >= 0.5 && i < lineX.length ? lineYAt(lineX[i], lineY[i], x) : null;
+      final old = ys[i];
+      ys[i] = y == null ? null : (old == null || dt > 2 || (y - old).abs() > 2.0 ? y : smoothToward(old, y, dt, tau));
+    }
   }
 }

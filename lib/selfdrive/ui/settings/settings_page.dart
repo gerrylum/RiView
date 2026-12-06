@@ -51,7 +51,7 @@ const drivingViewGroups = <(String, List<DriveSection?>)>[
   // null is the speed limit sign (Settings' speed limit choice, not a section)
   ('TOP', [DriveSection.speed, null, DriveSection.roadName, DriveSection.driver, DriveSection.confidence]),
   ('BOTTOM', [DriveSection.steering, DriveSection.lead, DriveSection.torque, DriveSection.statusBar]),
-  ('WHILE NAVIGATING', [DriveSection.turnBanner, DriveSection.miniMap]),
+  ('WHILE NAVIGATING', [DriveSection.turnBanner, DriveSection.miniMap, DriveSection.turnArrows]),
 ];
 
 const _bg = Color(0xFF0B0C0D);
@@ -269,6 +269,7 @@ class _SettingsPageState extends State<SettingsPage> {
         null => 'Speed limit sign',
         DriveSection.turnBanner => 'Turn banner',
         DriveSection.miniMap => 'Mini map',
+        DriveSection.turnArrows => '3D turn and lane arrows',
         final x => driveSectionLabel(x),
       };
 

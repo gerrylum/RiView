@@ -31,6 +31,7 @@ import 'package:opview/selfdrive/ui/onroad/enhanced/lane_guard_bar.dart';
 import 'package:opview/selfdrive/ui/onroad/exp_button.dart';
 import 'package:opview/selfdrive/ui/onroad/hud_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/model_renderer.dart';
+import 'package:opview/selfdrive/ui/onroad/nav_guidance_painter.dart';
 import 'package:opview/selfdrive/ui/onroad/throttled.dart';
 import 'package:opview/selfdrive/ui/onroad/top_row.dart';
 import 'package:opview/services/app_settings.dart';
@@ -205,6 +206,13 @@ class EnhancedLayout extends StatelessWidget {
                 pathFadeStop: enhancedPathFadeStop,
               ),
             ),
+
+            // while navigating: 3D chevrons into the next turn, and which lanes to be in
+            if (shows(DriveSection.turnArrows) && navGuidanceWanted(st))
+              CustomPaint(
+                key: const ValueKey('navGuidance'),
+                painter: NavGuidancePainter(state: st, carSpaceTransform: frame.carToScreen, scale: h / 1080.0),
+              ),
 
             // fade out the bottom of the overlay, as the comma four does
             Positioned(

@@ -25,7 +25,7 @@ String speedLimitDisplayLabel(SpeedLimitDisplay d) {
 }
 
 /// the parts of the driving screen that can be shown or hidden (Settings > Display)
-enum DriveSection { speed, roadName, driver, confidence, steering, lead, torque, turnBanner, miniMap, statusBar }
+enum DriveSection { speed, roadName, driver, confidence, steering, lead, torque, turnBanner, miniMap, turnArrows, statusBar }
 
 /// what each section is called in the settings menu, in the order it lists them
 String driveSectionLabel(DriveSection s) {
@@ -48,6 +48,8 @@ String driveSectionLabel(DriveSection s) {
       return 'Turn banner (navigating)';
     case DriveSection.miniMap:
       return 'Map (navigating)';
+    case DriveSection.turnArrows:
+      return 'Turn and lane arrows (navigating)';
     case DriveSection.statusBar:
       return 'Status bar';
   }

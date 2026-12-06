@@ -7,6 +7,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:opview/services/nav/nav_guidance.dart';
 
 // -- constants --
 
@@ -246,6 +247,14 @@ class UIState extends ChangeNotifier {
   double navManeuverDistance = 0.0, navDistanceRemaining = 0.0, navTimeRemaining = 0.0;
   DateTime? navInstructionAt;
 
+  /// the lanes at the next maneuver, leftmost first (Mapbox's lane guidance via navd); empty
+  /// where there is none or the comma's navd doesn't send them
+  List<NavLane> navLanes = const [];
+
+  /// navd's distance to the maneuver, smoothed and carried on by the truck's speed between
+  /// its messages (the 3D turn chevrons are placed from it)
+  final navTurn = TurnDistance();
+
   /// navd's route as (lat, lon), thinned by webrtcd; empty without a route
   List<(double, double)> navRoute = const [];
 
@@ -411,6 +420,8 @@ class UIState extends ChangeNotifier {
     const k = 0.167; // dt / (tau + dt) = 0.05 / (0.25 + 0.05)
     final target = allowThrottle ? 1.0 : 0.0;
     throttleBlend = throttleBlend + k * (target - throttleBlend);
+
+    navTurn.advance(vEgo, clock());
 
     _recordHistory();
     _notify();  // data-driven: render on modelV2 arrival
@@ -630,7 +641,11 @@ class UIState extends ChangeNotifier {
   void applyNavInstruction(Map<String, dynamic> data, {required bool valid}) {
     navValid = valid;
     navInstructionAt = DateTime.now();
-    if (!valid) return;
+    if (!valid) {
+      navLanes = const [];
+      navTurn.measured(null, clock());
+      return;
+    }
     navPrimary = data['maneuverPrimaryText'] as String? ?? '';
     navSecondary = data['maneuverSecondaryText'] as String? ?? '';
     navManeuverType = data['maneuverType'] as String? ?? '';
@@ -638,6 +653,8 @@ class UIState extends ChangeNotifier {
     navManeuverDistance = (data['maneuverDistance'] as num?)?.toDouble() ?? 0.0;
     navDistanceRemaining = (data['distanceRemaining'] as num?)?.toDouble() ?? 0.0;
     navTimeRemaining = (data['timeRemaining'] as num?)?.toDouble() ?? 0.0;
+    navLanes = parseNavLanes(data['lanes']);
+    navTurn.measured(navManeuverDistance, clock());
   }
 
   /// [[lat, lon], ...] from webrtcd's opview_slim, or navd's own [{latitude, longitude}, ...]

@@ -3,7 +3,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/navigate/nav_map.dart';
+import 'package:opview/selfdrive/ui/onroad/nav_guidance_painter.dart' show laneArrowIcon, modelLaneView;
 import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/services/nav/nav_guidance.dart';
 import 'package:opview/services/nav/places.dart';
 
 const turnBannerWidth = 128.0;
@@ -67,6 +69,8 @@ class TurnBanner extends StatelessWidget {
             ),
           ]),
         ),
+        if (st.navLanes.isNotEmpty)
+          LaneStrip(lanes: st.navLanes, you: adviseLanes(st.navLanes, modelLaneView(st)).you, unit: u),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 8 * u, vertical: 5 * u),
           child: FittedBox(
@@ -81,6 +85,51 @@ class TurnBanner extends StatelessWidget {
           ),
         ),
       ]),
+    );
+  }
+}
+
+/// the lanes at the next maneuver, as phone navigation shows them: the ones to use in white,
+/// the others grey, and a bar under the truck's lane when it's clear which that is
+class LaneStrip extends StatelessWidget {
+  final List<NavLane> lanes;
+  final int? you;
+  final double unit;
+
+  const LaneStrip({super.key, required this.lanes, required this.you, required this.unit});
+
+  @override
+  Widget build(BuildContext context) {
+    final u = unit;
+    return Container(
+      key: const ValueKey('laneStrip'),
+      color: const Color(0x14FFFFFF),
+      padding: EdgeInsets.symmetric(horizontal: 6 * u, vertical: 4 * u),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < lanes.length; i++)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2 * u),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(laneArrowIcon(lanes[i].arrow),
+                    key: ValueKey('lane_${i}_${lanes[i].active ? 'use' : 'other'}'),
+                    size: 15 * u,
+                    color: lanes[i].active ? Colors.white : const Color(0xFF6B7380)),
+                Container(
+                  key: you == i ? const ValueKey('laneYou') : null,
+                  width: 11 * u,
+                  height: 2 * u,
+                  margin: EdgeInsets.only(top: 2 * u),
+                  decoration: BoxDecoration(
+                    color: you == i ? const Color(0xFF3D8BFF) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(1 * u),
+                  ),
+                ),
+              ]),
+            ),
+        ]),
+      ),
     );
   }
 }

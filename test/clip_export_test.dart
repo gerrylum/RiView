@@ -1,5 +1,6 @@
 // Export to Videos: names, the clip's sidecar, and the exporter's runs (the Android side is a fake)
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
@@ -13,9 +14,13 @@ class _FakeFrames implements OverlayFrames {
   final seen = <Duration>[];
   bool disposed = false;
 
+  /// set: each frame waits for it (to catch an export part way)
+  Completer<void>? hold;
+
   @override
   Future<OverlayFrame> at(Duration t) async {
     seen.add(t);
+    await hold?.future;
     return OverlayFrame(Uint8List(16), 2, 2, const Rect.fromLTWH(-10, 5, 300, 200));
   }
 
@@ -122,10 +127,17 @@ void main() {
     test('cancel throws the overlay export away', () async {
       final c = clip(length: const Duration(seconds: 60));
       await store.save(c);
+      // the fakes answer at once: hold the export at its first frame, so it's still running
+      frames.hold = Completer<void>();
       final x = make();
       x.start(c, [ExportKind.overlay, ExportKind.camera]);
-      await Future<void>.delayed(Duration.zero);
+      for (var i = 0; i < 100 && frames.seen.isEmpty; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(frames.seen, [Duration.zero]);
+      expect(x.running, isTrue);
       x.cancel();
+      frames.hold!.complete();
       await _finish(x);
       expect(x.job!.phase, ExportPhase.cancelled);
       expect(platform.calls.last, 'exportEnd cancel');

@@ -14,6 +14,7 @@ import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart';
 import 'package:opview/selfdrive/ui/onroad/pip_layout.dart';
 import 'package:opview/selfdrive/ui/settings/settings_dialog.dart';
 import 'package:opview/services/app_settings.dart';
+import 'package:opview/services/nav/places.dart' show destinationName;
 
 // which build this is, shown on the Connecting screen; set at build time with
 // flutter build apk --dart-define=OPVIEW_BUILD=0.1.1-comma3x.N
@@ -50,6 +51,9 @@ class AugmentedRoadView extends StatefulWidget {
   /// clip under its replayed drive data)
   final Widget Function(FrameTransform frame)? videoOverride;
 
+  /// nothing behind the overlay (Export draws it over the clip's frames itself)
+  final bool transparent;
+
   const AugmentedRoadView({
     super.key,
     required this.uiState,
@@ -63,6 +67,7 @@ class AugmentedRoadView extends StatefulWidget {
     this.onOpenSettings,
     this.mapTiles = true,
     this.videoOverride,
+    this.transparent = false,
   });
 
   @override
@@ -74,7 +79,7 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
   Widget build(BuildContext context) {
     return Scaffold(
       resizeToAvoidBottomInset: false,  // the keyboard covers, nothing shrinks (app_shell.dart)
-      backgroundColor: Colors.black,
+      backgroundColor: widget.transparent ? Colors.transparent : Colors.black,
       body: LayoutBuilder(builder: (context, constraints) {
         final screenH = constraints.maxHeight;
         final scale = screenH / 1080.0;
@@ -119,6 +124,15 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                 mapStyle: settings?.mapStyle ?? MapStyle.dark,
                 mapKey: settings?.mapTilerKey,
                 mapTiles: widget.mapTiles,
+                destinationName: settings == null
+                    ? ''
+                    : destinationName(
+                        widget.uiState.navDestination,
+                        home: settings.navHome,
+                        work: settings.navWork,
+                        saved: settings.navSaved,
+                        recents: settings.navRecents,
+                      ),
                 frameFor: _fullScreenFrame,
                 videoBuilder: _videoLayer,
               ),

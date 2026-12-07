@@ -1,6 +1,7 @@
 // the Android side of Record (MainActivity, RecorderService, ScreenCapture.kt)
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:opview/services/app_settings.dart' show RecordMethod;
@@ -47,7 +48,31 @@ abstract class RecorderPlatform {
   Future<Duration?> startClip();
   Future<void> stopClip();
   Future<String?> clipDir();
-  Future<void> share(String path);
+
+  // -- Export to Videos (ClipExporter.kt; claude/riview-export-to-videos-design.md) --
+
+  /// copy [path] into Android's Videos (Movies/RiView) as [name]; its content uri, or null
+  Future<String?> saveToVideos(String path, String name);
+
+  /// start a clip ([video]) with its overlay drawn in, [width] x [height] at [fps]; false if it can't
+  Future<bool> exportBegin({required String video, required int width, required int height, required int fps});
+
+  /// one output frame [at] from the clip's start: the camera into [videoRect] (output pixels),
+  /// [rgba] ([rgbaWidth] x [rgbaHeight], premultiplied) over it; false if it failed
+  Future<bool> exportFrame({required Duration at, required Rect videoRect, required Uint8List rgba, required int rgbaWidth, required int rgbaHeight});
+
+  /// finish into Videos as [name] (its uri), or with [cancel] throw it away (null)
+  Future<String?> exportEnd({required String name, bool cancel = false});
+
+  /// for each uri from saveToVideos/exportEnd: whether it is still in Videos
+  Future<List<bool>> videosExist(List<String> uris);
+
+  /// Android's share sheet for an exported video
+  Future<void> shareVideo(String uri);
+
+  /// an exported video in Android's own viewer
+  Future<void> openVideo(String uri);
+
   Stream<RecorderEvent> get events;
 }
 
@@ -126,7 +151,41 @@ class MethodChannelRecorder implements RecorderPlatform {
   Future<String?> clipDir() => _call<String>('clipDir');
 
   @override
-  Future<void> share(String path) => _call('share', path);
+  Future<String?> saveToVideos(String path, String name) => _call<String>('saveToVideos', {'path': path, 'name': name});
+
+  @override
+  Future<bool> exportBegin({required String video, required int width, required int height, required int fps}) async =>
+      await _call<bool>('exportBegin', {'video': video, 'width': width, 'height': height, 'fps': fps}) ?? false;
+
+  @override
+  Future<bool> exportFrame({required Duration at, required Rect videoRect, required Uint8List rgba, required int rgbaWidth, required int rgbaHeight}) async =>
+      await _call<bool>('exportFrame', {
+        'tUs': at.inMicroseconds,
+        'x': videoRect.left.round(),
+        'y': videoRect.top.round(),
+        'w': videoRect.width.round(),
+        'h': videoRect.height.round(),
+        'rgba': rgba,
+        'ow': rgbaWidth,
+        'oh': rgbaHeight,
+      }) ??
+      false;
+
+  @override
+  Future<String?> exportEnd({required String name, bool cancel = false}) => _call<String>('exportEnd', {'name': name, 'cancel': cancel});
+
+  @override
+  Future<List<bool>> videosExist(List<String> uris) async {
+    final r = await _call<List<Object?>>('videosExist', uris);
+    if (r == null || r.length != uris.length) return [for (final _ in uris) true];  // can't tell: keep them
+    return [for (final v in r) v == true];
+  }
+
+  @override
+  Future<void> shareVideo(String uri) => _call('shareVideo', uri);
+
+  @override
+  Future<void> openVideo(String uri) => _call('openVideo', uri);
 
   @override
   Stream<RecorderEvent> get events => _events.stream;

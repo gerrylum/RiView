@@ -148,6 +148,9 @@ class EnhancedLayout extends StatelessWidget {
   /// load the mini map's tiles (off in tests)
   final bool mapTiles;
 
+  /// what RiView calls the destination (Home, a saved place...), for the 3D pin; '' if nothing
+  final String destinationName;
+
   /// where the camera image goes and the matching overlay transform, for the whole
   /// screen; the same framing as the Classic layout
   final FrameTransform Function(double w, double h) frameFor;
@@ -162,6 +165,7 @@ class EnhancedLayout extends StatelessWidget {
     this.mapStyle = MapStyle.dark,
     this.mapKey,
     this.mapTiles = true,
+    this.destinationName = '',
     required this.frameFor,
     required this.videoBuilder,
   });
@@ -214,6 +218,7 @@ class EnhancedLayout extends StatelessWidget {
                 state: st,
                 carSpaceTransform: frame.carToScreen,
                 scale: h / 1080.0,
+                destinationName: destinationName,
               ),
 
             // fade out the bottom of the overlay, as the comma four does

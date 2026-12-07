@@ -203,7 +203,7 @@ void main() {
     test('turn arrows', () {
       expect(maneuverIcon('turn', 'right'), Icons.turn_right);
       expect(maneuverIcon('turn', 'slight left'), Icons.turn_slight_left);
-      expect(maneuverIcon('arrive', ''), Icons.flag);
+      expect(maneuverIcon('arrive', ''), Icons.place);
       expect(maneuverIcon('off ramp', 'left'), Icons.ramp_left);
       expect(maneuverIcon('roundabout', 'right'), Icons.roundabout_right);
       expect(maneuverIcon('new name', 'straight'), Icons.straight);

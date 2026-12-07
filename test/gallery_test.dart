@@ -1,6 +1,7 @@
 // the Gallery and the clip player
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
+import 'package:opview/services/recorder/clip_export.dart';
 import 'package:opview/services/recorder/clip_store.dart';
 import 'package:opview/services/recorder/drive_data.dart';
 import 'package:opview/services/recorder/recorder.dart';
@@ -61,6 +63,15 @@ class FakePlayback extends ChangeNotifier implements ClipPlayback {
 
   @override
   Future<void> dispose() async => super.dispose();
+}
+
+/// overlay frames for Export, without painting
+class _StillFrames implements OverlayFrames {
+  @override
+  Future<OverlayFrame> at(Duration t) async => OverlayFrame(Uint8List(16), 2, 2, const Rect.fromLTWH(0, 0, 2, 2));
+
+  @override
+  void dispose() {}
 }
 
 /// let the (in-memory) clip store's futures finish
@@ -219,8 +230,8 @@ void main() {
       // tap the middle of the scrubber
       await tester.tap(find.byKey(const ValueKey('clipScrubber')));
       expect(playback.seeks.single.inSeconds, closeTo(67, 2));
-      await tester.tap(find.byKey(const ValueKey('clipShare')));
-      expect(platform.calls.last, startsWith('share '));
+      // not in Videos yet: no Share
+      expect(find.byKey(const ValueKey('clipShare')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('clipStar')));
       await _io(tester);
       expect(find.text('★ Starred'), findsOneWidget);
@@ -249,7 +260,7 @@ void main() {
             mapTiles: false,
             onBack: () {},
             onStar: (_) {},
-            onShare: () {},
+            onExport: () {},
             onDelete: () {},
           ),
         ),
@@ -274,6 +285,75 @@ void main() {
       expect(overlay, findsNothing);
       expect(find.text('Camera only'), findsOneWidget);
       expect(find.byKey(const ValueKey('fakeVideo')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Export: a screen recording goes straight into Videos, then Share… sends that copy', (tester) async {
+      await show(tester);
+      await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_')).first);
+      await _io(tester);
+      expect(find.text('⤓ Export'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('clipExport')));
+      await _io(tester);
+      await _io(tester);
+      expect(find.byKey(const ValueKey('exportSheet')), findsNothing);  // nothing to choose
+      expect(platform.calls.where((c) => c.startsWith('saveToVideos')).length, 1);
+      expect(find.text('Saved to Videos › RiView'), findsOneWidget);
+      expect(find.text('⤓ In Videos ✓'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('clipShare')));
+      await _io(tester);
+      expect(platform.calls.last, startsWith('shareVideo content://'));
+      await tester.tap(find.byKey(const ValueKey('exportOpen')));
+      expect(platform.calls.last, startsWith('openVideo content://'));
+      await tester.tap(find.byKey(const ValueKey('exportOk')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('exportNote')), findsNothing);
+      // back in the grid: marked
+      await tester.tap(find.byKey(const ValueKey('clipBack')));
+      await _io(tester);
+      expect(find.text('⤓ in Videos'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Export: a camera + drive data clip asks what to make; Share… asks which', (tester) async {
+      recorder.dispose();
+      recorder = Recorder(
+        platform: platform,
+        settings: AppSettings(),
+        uiState: UIState(),
+        store: store,
+        overlayFrames: (c, size, settings) async => _StillFrames(),
+      );
+      final start = DateTime.now().subtract(const Duration(minutes: 5));
+      await store.save(Clip(video: File('/memory/${start.millisecondsSinceEpoch}.mp4'), start: start, duration: const Duration(seconds: 2), hasDriveData: true));
+      await show(tester);
+      await tester.tap(find.byKey(ValueKey('clip_${start.millisecondsSinceEpoch}')));
+      await _io(tester);
+      await tester.tap(find.byKey(const ValueKey('clipExport')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('exportSheet')), findsOneWidget);
+      expect(find.text('1280×720'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('exportCamera')));  // the overlay is ticked already
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('exportStart')));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 10; i++) {
+        await _io(tester);
+      }
+      expect(platform.calls.where((c) => c.startsWith('export') || c.startsWith('saveToVideos')).toList(), [
+        'exportBegin 1280x720@20',
+        startsWith('exportEnd RiView'),
+        startsWith('saveToVideos RiView'),
+      ]);
+      expect(platform.frames.length, 40);
+      expect(find.text('Saved to Videos › RiView'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('clipShare')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sharePicker')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sharePickerGo')));
+      await tester.pumpAndSettle();
+      expect(platform.calls.last, startsWith('shareVideo content://'));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });

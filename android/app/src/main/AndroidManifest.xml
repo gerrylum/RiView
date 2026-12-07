@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <!-- Share › RiView from Google Maps: bring the running app to the front -->
     <uses-permission android:name="android.permission.REORDER_TASKS"/>
+    <!-- Export to Videos: Android 9 and older need this to write to Movies/RiView -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
 
     <!-- remove permissions leaked by flutter_webrtc (we don't need camera/mic/location) -->
     <uses-permission android:name="android.permission.CAMERA" tools:node="remove"/>

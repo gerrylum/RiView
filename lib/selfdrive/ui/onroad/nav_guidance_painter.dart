@@ -1,7 +1,9 @@
 // While navigating: glowing 3D chevrons hovering over the route into the next turn, a panel
-// over each lane the model sees saying whether it's the lane to be in, and ">>>" to move over
-// when it's clear that's needed (design: claude/riview-3d-turn-chevrons-design.md; the
-// geometry is nav_guidance.dart). Drawn through the same calibrated transform as the path.
+// over each lane the model sees saying whether it's the lane to be in, ">>>" to move over
+// when it's clear that's needed (design: claude/riview-3d-turn-chevrons-design.md), and a
+// glowing pin floating over the destination as it comes up
+// (claude/riview-3d-destination-pin-design.md; the geometry is nav_guidance.dart). Drawn
+// through the same calibrated transform as the path.
 
 import 'dart:math';
 
@@ -11,6 +13,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:opview/common/transformations.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/nav/nav_guidance.dart';
+import 'package:opview/services/nav/places.dart' show formatNavDistance;
 
 const navChevronFace = Color(0xFF3D8BFF);
 const navChevronSide = Color(0xFF1E56B8);
@@ -23,6 +26,23 @@ const navLaneGood = Color(0xFF22C55E);
 const navLaneGoodEdge = Color(0xFFB6F5CC);
 const navLaneOther = Color(0xFF2A2F35);
 const navLaneOtherEdge = Color(0xFF9AA3AD);
+// the destination pin
+const navPinLight = Color(0xFFE2F0FF);
+const navPinMid = Color(0xFF6FB0FF);
+const navPinDark = Color(0xFF2F6FD6);
+const navPinRing = Color(0xFF7FC0FF);
+const navPinLabel = Color(0xD10B1A2E);
+
+/// the pin's icon: Home, Work, a saved place, or a plain place
+IconData destinationIcon(String name) => switch (name) {
+      'Home' => Icons.home_rounded,
+      'Work' => Icons.work_rounded,
+      '' => Icons.place_rounded,
+      _ => Icons.star_rounded,
+    };
+
+/// the destination is coming up: the pin shows
+bool destinationPinWanted(UIState st) => st.navManeuverType == 'arrive' && destinationPinOpacity(st.navTurn.value) > 0;
 
 /// the lane panels hang this high, over the lanes the model sees ([lanePanelAhead] ahead)
 const lanePanelHeight = 5.4;
@@ -44,7 +64,10 @@ class NavGuidanceLayer extends StatefulWidget {
   final List<List<double>> carSpaceTransform;
   final double scale;
 
-  const NavGuidanceLayer({super.key, required this.state, required this.carSpaceTransform, required this.scale});
+  /// what RiView calls the destination (Home, a saved place...), for the pin's label; '' if nothing
+  final String destinationName;
+
+  const NavGuidanceLayer({super.key, required this.state, required this.carSpaceTransform, required this.scale, this.destinationName = ''});
 
   @override
   State<NavGuidanceLayer> createState() => _NavGuidanceLayerState();
@@ -67,10 +90,11 @@ class _NavGuidanceLayerState extends State<NavGuidanceLayer> with SingleTickerPr
     _sync();
   }
 
-  /// animate only while the chevrons show
+  /// animate only while the chevrons or the destination pin show
   void _sync() {
     final st = widget.state;
-    final want = turnShape(st.navManeuverType, st.navManeuverModifier) != null && turnGuidanceOpacity(st.navTurn.value) > 0;
+    final want = (turnShape(st.navManeuverType, st.navManeuverModifier) != null && turnGuidanceOpacity(st.navTurn.value) > 0) ||
+        destinationPinWanted(st);
     if (want && !_ticker.isActive) {
       _ticker.start();
     } else if (!want && _ticker.isActive) {
@@ -92,6 +116,7 @@ class _NavGuidanceLayerState extends State<NavGuidanceLayer> with SingleTickerPr
           carSpaceTransform: widget.carSpaceTransform,
           scale: widget.scale,
           time: _time,
+          destinationName: widget.destinationName,
         ),
       );
 }
@@ -102,9 +127,10 @@ class NavGuidancePainter extends CustomPainter {
   final double scale;  // screen height / 1080
   /// the animation's clock: the pulse runs on it, and each tick repaints
   final ValueListenable<Duration>? time;
+  final String destinationName;
   final int _version;
 
-  NavGuidancePainter({required this.state, required this.carSpaceTransform, required this.scale, this.time})
+  NavGuidancePainter({required this.state, required this.carSpaceTransform, required this.scale, this.time, this.destinationName = ''})
       : _version = state.version,
         super(repaint: time);
 
@@ -147,6 +173,145 @@ class NavGuidancePainter extends CustomPainter {
     final now = state.navTurn.valueAt(state.clock(), state.vEgo);
     final opacity = turnGuidanceOpacity(now);
     if (shape != null && opacity > 0) _turnChevrons(canvas, size, now, shape, opacity);
+    if (state.navManeuverType == 'arrive') {
+      final pin = destinationPinOpacity(now);
+      if (pin > 0) _destinationPin(canvas, size, now, pin);
+    }
+  }
+
+  // -- the destination --
+
+  void _destinationPin(Canvas canvas, Size size, double distance, double opacity) {
+    final ground = _ground;
+    final side = arriveSide(state.navManeuverModifier);
+    final (x, y) = destinationSpot(SmoothedPath.xs, state.navPath.ys, distance, side);
+    final base = _project([x, y, ground]);
+    final up = _project([x, y, ground - 1]);
+    if (base == null || up == null) return;
+    final perMetre = (base - up).distance;  // px per metre up, there
+    if (perMetre <= 0) return;
+    final t = (time?.value.inMicroseconds ?? 0) / 1e6;
+    final (bob, glow, ring1, ring2) = pinMotion(t);
+    // its size on screen, kept readable far off and not overwhelming close up
+    final heightPx = (pinHeight * perMetre).clamp(pinMinPx * scale, pinMaxPx * scale).toDouble();
+    final k = heightPx / (pinHeight * perMetre);  // > 1 far away, < 1 close up
+    var tipY = base.dy - (pinHover + bob) * perMetre * min(1.0, k);
+    tipY = max(tipY, heightPx + 70 * scale);  // its head and label stay on screen
+    final tip = Offset(base.dx, tipY);
+    if (tip.dx < -heightPx || tip.dx > size.width + heightPx) return;
+
+    // the rings rippling out on the ground, and a soft glow where it stands
+    for (final p in [ring1, ring2]) {
+      final ringPath = _groundCircle(x, y, ground, 0.8 + 3.2 * p);
+      if (ringPath == null) continue;
+      canvas.drawPath(
+        ringPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = max(2.0 * scale, 0.12 * perMetre)
+          ..color = navPinRing.withValues(alpha: (0.85 * (1 - p) * opacity).clamp(0.0, 1.0).toDouble()),
+      );
+    }
+    final spot = _groundCircle(x, y, ground, 0.9);
+    if (spot != null) {
+      canvas.drawPath(
+        spot,
+        Paint()
+          ..color = navPinMid.withValues(alpha: 0.55 * opacity)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 6 * scale),
+      );
+    }
+
+    // a faint beam from the tip down to the ground
+    final beamW = max(3.0 * scale, heightPx * 0.03);
+    final beam = Rect.fromLTRB(base.dx - beamW / 2, tipY, base.dx + beamW / 2, max(tipY, base.dy));
+    if (beam.height > 1) {
+      canvas.drawRect(
+        beam,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [const Color(0xFFCFE6FF).withValues(alpha: 0.8 * opacity), navPinMid.withValues(alpha: 0)],
+          ).createShader(beam),
+      );
+    }
+
+    // the pin: a teardrop, its round head up, its point at [tip]
+    final r = heightPx * 0.36;
+    final c = Offset(tip.dx, tip.dy - heightPx + r);
+    final drop = Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..cubicTo(tip.dx - r * 0.55, tip.dy - heightPx * 0.32, c.dx - r, c.dy + r * 0.45, c.dx - r, c.dy)
+      ..arcToPoint(Offset(c.dx + r, c.dy), radius: Radius.circular(r))
+      ..cubicTo(c.dx + r, c.dy + r * 0.45, tip.dx + r * 0.55, tip.dy - heightPx * 0.32, tip.dx, tip.dy)
+      ..close();
+    // the breathing halo
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.scale(1.25);
+    canvas.translate(-c.dx, -c.dy);
+    canvas.drawPath(
+      drop,
+      Paint()
+        ..color = navPinMid.withValues(alpha: ((0.55 + 0.45 * glow) * 0.9 * opacity).clamp(0.0, 1.0).toDouble())
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, max(8.0 * scale, heightPx * 0.12)),
+    );
+    canvas.restore();
+    final body = Rect.fromCircle(center: c, radius: heightPx * 0.8);
+    canvas.drawPath(
+      drop,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.2, -0.45),
+          radius: 0.8,
+          colors: [navPinLight.withValues(alpha: opacity), navPinMid.withValues(alpha: opacity), navPinDark.withValues(alpha: opacity)],
+          stops: const [0, 0.45, 1],
+        ).createShader(body),
+    );
+    canvas.drawPath(
+      drop,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = max(1.5, r * 0.07)
+        ..strokeJoin = StrokeJoin.round
+        ..color = Colors.white.withValues(alpha: (0.6 + 0.4 * glow) * opacity),
+    );
+    canvas.drawCircle(c + Offset(-r * 0.28, -r * 0.3), r * 0.28, Paint()..color = Colors.white.withValues(alpha: 0.35 * opacity));
+    canvas.drawCircle(c, r * 0.48, Paint()..color = Colors.white.withValues(alpha: opacity));
+    final icon = destinationIcon(destinationName);
+    final iconPainter = TextPainter(
+      text: TextSpan(
+        text: String.fromCharCode(icon.codePoint),
+        style: TextStyle(fontFamily: icon.fontFamily, package: icon.fontPackage, fontSize: r * 0.7, color: navPinDark.withValues(alpha: opacity)),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    iconPainter.paint(canvas, c - Offset(iconPainter.width / 2, iconPainter.height / 2));
+
+    // the label over it: "Home · 150 ft"
+    final dist = formatNavDistance(distance, state.isMetric);
+    final text = destinationName.isEmpty ? dist : '$destinationName · $dist';
+    final fs = (r * 0.5).clamp(20.0 * scale, 30.0 * scale).toDouble();
+    final label = TextPainter(
+      text: TextSpan(text: text, style: TextStyle(color: Colors.white.withValues(alpha: opacity), fontSize: fs, fontWeight: FontWeight.w700)),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final chip = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(c.dx, c.dy - r - 18 * scale - (fs + 20 * scale) / 2), width: label.width + 28 * scale, height: fs + 20 * scale),
+      Radius.circular((fs + 20 * scale) / 2),
+    );
+    canvas.drawRRect(chip, Paint()..color = navPinLabel.withValues(alpha: navPinLabel.a * opacity));
+    label.paint(canvas, chip.center - Offset(label.width / 2, label.height / 2));
+  }
+
+  /// a circle of [radius] m on the ground at ([x], [y]), as seen
+  Path? _groundCircle(double x, double y, double ground, double radius) {
+    const n = 24;
+    return _polygon([
+      for (var i = 0; i < n; i++) [x + radius * cos(2 * pi * i / n), y + radius * sin(2 * pi * i / n), ground],
+    ]);
   }
 
   // -- the turn --
@@ -291,7 +456,11 @@ class NavGuidancePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(NavGuidancePainter old) =>
-      old._version != _version || old.carSpaceTransform != carSpaceTransform || old.scale != scale || old.time != time;
+      old._version != _version ||
+      old.carSpaceTransform != carSpaceTransform ||
+      old.scale != scale ||
+      old.time != time ||
+      old.destinationName != destinationName;
 }
 
 /// what the model sees around the truck, 15 m ahead
@@ -304,6 +473,7 @@ LaneView? modelLaneView(UIState st) => laneViewAt(
       edgeStds: st.roadEdgeStds,
     );
 
-/// whether there's anything to draw: navigating with a turn ahead, or lanes to show
+/// whether there's anything to draw: navigating with a turn ahead, lanes to show, or arriving
 bool navGuidanceWanted(UIState st) =>
-    st.navigating && (turnShape(st.navManeuverType, st.navManeuverModifier) != null || st.navLanes.isNotEmpty);
+    st.navigating &&
+    (turnShape(st.navManeuverType, st.navManeuverModifier) != null || st.navLanes.isNotEmpty || st.navManeuverType == 'arrive');

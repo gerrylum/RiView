@@ -1,5 +1,6 @@
 // one clip: the video (overlay burned in), a scrubber with what happened during it, and
-// Star, Share, Delete. Sizes are in the redesign mockup's pixels, scaled by `unit`.
+// Star, Export (to Android's Videos; then Share… sends the exported copy), Delete. Sizes are in
+// the redesign mockup's pixels, scaled by `unit`.
 // A "Camera + drive data" clip is the camera alone: its drive data is played into a UIState of
 // its own and the overlay drawn over the video as it plays (Overlay toggles it)
 
@@ -14,12 +15,14 @@ import 'package:opview/services/recorder/drive_data.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
 import 'package:opview/selfdrive/ui/gallery/gallery_view.dart' show formatClipDate, galleryButton;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
+import 'package:opview/services/recorder/clip_export.dart';
 import 'package:opview/services/recorder/clip_store.dart';
 
 const scrubDisengaged = Color(0xFF6E6E6E);
 const scrubAlert = Color(0xFFC92231);
 const scrubEngaged = Color(0xFF17C653);
 const _starColor = Color(0xFFFFC83D);
+const _shareBlue = Color(0xFF3D8DF5);
 
 Color scrubColor(DriveEventKind k) => switch (k) {
       DriveEventKind.disengaged => scrubDisengaged,
@@ -42,8 +45,15 @@ class ClipPlayer extends StatefulWidget {
   final bool mapTiles;
   final VoidCallback onBack;
   final ValueChanged<bool> onStar;
-  final VoidCallback onShare;
+  /// Export to Videos (export_ui.dart)
+  final VoidCallback onExport;
+
+  /// share what's in Videos; null until the clip has been exported
+  final VoidCallback? onShare;
   final VoidCallback onDelete;
+
+  /// the export running (the button shows how far it is)
+  final ClipExporter? exporter;
 
   const ClipPlayer({
     super.key,
@@ -52,8 +62,10 @@ class ClipPlayer extends StatefulWidget {
     required this.playback,
     required this.onBack,
     required this.onStar,
-    required this.onShare,
+    required this.onExport,
+    this.onShare,
     required this.onDelete,
+    this.exporter,
     this.settings,
     this.loadDriveData = readDriveData,
     this.mapTiles = true,
@@ -178,6 +190,24 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
     );
   }
 
+  /// ⤓ Export, Exporting… 36% while this clip exports, ⤓ In Videos ✓ once it's there
+  Widget _exportButton(double u) {
+    final x = widget.exporter;
+    Widget button() {
+      final j = x?.job;
+      final mine = j != null && j.running && j.clip.id == widget.clip.id;
+      final text = j != null && mine
+          ? 'Exporting… ${(j.progress * 100).floor()}%'
+          : widget.clip.inVideos
+              ? '⤓ In Videos ✓'
+              : '⤓ Export';
+      return galleryButton(u, text, widget.onExport,
+          key: const ValueKey('clipExport'), fill: widget.clip.inVideos || mine ? null : _shareBlue);
+    }
+
+    return x == null ? button() : ListenableBuilder(listenable: x, builder: (context, _) => button());
+  }
+
   Duration get _length => _p.ready && _p.duration > Duration.zero ? _p.duration : widget.clip.duration;
 
   @override
@@ -208,19 +238,32 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
               ),
             ),
             SizedBox(width: 16 * u),
-            if (_replay != null) ...[
-              galleryButton(u, _overlay ? 'Overlay' : 'Camera only', () {
-                setState(() => _overlay = !_overlay);
-                _changed();
-              }, key: const ValueKey('clipOverlayToggle'), color: _overlay ? null : const Color(0xFF9A9A9A)),
-              SizedBox(width: 12 * u),
-            ],
-            galleryButton(u, clip.starred ? '★ Starred' : '☆ Star', () => widget.onStar(!clip.starred),
-                key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null),
-            SizedBox(width: 12 * u),
-            galleryButton(u, 'Share', widget.onShare, key: const ValueKey('clipShare')),
-            SizedBox(width: 12 * u),
-            galleryButton(u, 'Delete', widget.onDelete, key: const ValueKey('clipDelete')),
+            Flexible(
+              flex: 2,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (_replay != null) ...[
+                    galleryButton(u, _overlay ? 'Overlay' : 'Camera only', () {
+                      setState(() => _overlay = !_overlay);
+                      _changed();
+                    }, key: const ValueKey('clipOverlayToggle'), color: _overlay ? null : const Color(0xFF9A9A9A)),
+                    SizedBox(width: 12 * u),
+                  ],
+                  galleryButton(u, clip.starred ? '★ Starred' : '☆ Star', () => widget.onStar(!clip.starred),
+                      key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null),
+                  SizedBox(width: 12 * u),
+                  _exportButton(u),
+                  if (widget.onShare != null) ...[
+                    SizedBox(width: 12 * u),
+                    galleryButton(u, 'Share…', widget.onShare!, key: const ValueKey('clipShare'), color: Colors.white, fill: _shareBlue),
+                  ],
+                  SizedBox(width: 12 * u),
+                  galleryButton(u, 'Delete', widget.onDelete, key: const ValueKey('clipDelete')),
+                ]),
+              ),
+            ),
           ]),
           SizedBox(height: 14 * u),
           Expanded(

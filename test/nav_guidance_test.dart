@@ -8,6 +8,8 @@ import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/nav/nav_guidance.dart';
+import 'package:opview/services/nav/places.dart';
+import 'package:opview/selfdrive/ui/onroad/nav_guidance_painter.dart';
 import 'golden/mock_ui_state.dart';
 
 const _lanesJson = [
@@ -249,6 +251,51 @@ void main() {
     });
   });
 
+  group('the destination pin', () {
+    test('shows from 350 ft, fades out as it is reached', () {
+      expect(destinationPinOpacity(200), 0);
+      expect(destinationPinOpacity(navGuidanceRange - 1), greaterThan(0));
+      expect(destinationPinOpacity(50), 1);
+      expect(destinationPinOpacity(6), allOf(greaterThan(0), lessThan(1)));
+      expect(destinationPinOpacity(2), 0);
+      expect(destinationPinOpacity(double.nan), 0);
+    });
+
+    test('stands beside the route on the side navd says', () {
+      final xs = _straight(40, 4.0), ys = List.filled(40, 0.0);
+      expect(arriveSide('right'), 1);
+      expect(arriveSide('slight left'), -1);
+      expect(arriveSide(''), 0);
+      final (x, y) = destinationSpot(xs, ys, 60, 1);
+      expect(x, closeTo(60, 1e-9));
+      expect(y, closeTo(pinSide, 1e-9));
+      expect(destinationSpot(xs, ys, 60, -1).$2, closeTo(-pinSide, 1e-9));
+      expect(destinationSpot(xs, ys, 60, 0).$2, closeTo(0, 1e-9));
+    });
+
+    test('bobs, glows and ripples', () {
+      final (bob0, glow0, r0, r1) = pinMotion(0);
+      expect(bob0, 0);
+      expect(glow0, 1);
+      expect(r0, 0);
+      expect(r1, 0.5);
+      final (bob, _, ring, _) = pinMotion(pinCycle / 4);
+      expect(bob, closeTo(pinBob, 1e-9));
+      expect(ring, closeTo((pinCycle / 4 / pinRipple) % 1.0, 1e-9));
+    });
+
+    test('is labelled with what RiView calls the place', () {
+      const home = Place(name: 'Home', address: '1 Elm', lat: 33.7, lon: -117.8);
+      const cafe = Place(name: 'Cafe', address: '2 Oak', lat: 33.71, lon: -117.81);
+      expect(destinationName((33.7, -117.8), home: home), 'Home');
+      expect(destinationName((33.70001, -117.80001), work: home), 'Work');
+      expect(destinationName((33.71, -117.81), saved: [cafe]), 'Cafe');
+      expect(destinationName((33.71, -117.81), recents: [cafe]), 'Cafe');
+      expect(destinationName((34.0, -118.0), home: home, saved: [cafe]), '');
+      expect(destinationName(null, home: home), '');
+    });
+  });
+
   group('on the driving view', () {
     /// navigating, a right exit 70 m ahead, on a 4-lane road in the second lane from the left
     UIState routing({bool lanes = true}) {
@@ -296,6 +343,29 @@ void main() {
       expect(find.byKey(const ValueKey('navGuidance')), findsOneWidget);
       expect(find.byKey(const ValueKey('laneStrip')), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('arriving: the destination pin floats over it, animated', (tester) async {
+      _screen(tester, 1920, 1080);
+      final st = routing(lanes: false);
+      st.applyNavInstruction({
+        'maneuverPrimaryText': 'Your destination is on the right',
+        'maneuverType': 'arrive',
+        'maneuverModifier': 'right',
+        'maneuverDistance': 45.0,
+        'distanceRemaining': 45.0,
+        'timeRemaining': 8.0,
+      }, valid: true);
+      expect(destinationPinWanted(st), isTrue);
+      final settings = AppSettings()..navHome = const Place(name: 'Home', address: '1 Elm', lat: 33.7, lon: -117.8);
+      await tester.pumpWidget(MaterialApp(home: AugmentedRoadView(uiState: st, settings: settings, mapTiles: false)));
+      final layer = find.byKey(const ValueKey('navGuidance'));
+      expect(layer, findsOneWidget);
+      expect(tester.widget<NavGuidanceLayer>(layer).destinationName, 'Home');
+      await tester.pump(const Duration(milliseconds: 400));  // the ticker runs: it animates
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('the setting turns them off; not navigating draws none', (tester) async {

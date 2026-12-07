@@ -68,3 +68,16 @@ String formatArrival(DateTime t) {
 /// recent destinations, newest first, without repeats, at most [max]
 List<Place> addRecent(List<Place> recents, Place p, {int max = 6}) =>
     [p, ...recents.where((r) => !r.sameSpot(p))].take(max).toList();
+
+/// the name RiView knows the comma's destination [dest] by: Home, Work, a saved place's or a
+/// recent destination's name (within [within] m), or '' when it isn't one of them
+String destinationName((double, double)? dest, {Place? home, Place? work, List<Place> saved = const [], List<Place> recents = const [], double within = 30}) {
+  if (dest == null) return '';
+  bool near(Place? p) => p != null && distanceMetres(p.lat, p.lon, dest.$1, dest.$2) <= within;
+  if (near(home)) return 'Home';
+  if (near(work)) return 'Work';
+  for (final p in [...saved, ...recents]) {
+    if (near(p) && p.name.trim().isNotEmpty) return p.name.trim();
+  }
+  return '';
+}

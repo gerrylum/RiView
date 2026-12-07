@@ -15,7 +15,7 @@ const _bannerBlue = Color(0xFF1F5FC4);
 
 /// navd's maneuver (Mapbox type and modifier) as an arrow
 IconData maneuverIcon(String type, String modifier) {
-  if (type == 'arrive') return Icons.flag;
+  if (type == 'arrive') return Icons.place;
   if (type.contains('roundabout') || type == 'rotary') return Icons.roundabout_right;
   if (type == 'merge') return Icons.merge;
   if (type == 'fork') return modifier.contains('left') ? Icons.fork_left : Icons.fork_right;

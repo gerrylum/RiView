@@ -5,7 +5,9 @@
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_player.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
+import 'package:opview/selfdrive/ui/gallery/export_ui.dart';
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
+import 'package:opview/services/recorder/clip_export.dart';
 import 'package:opview/services/recorder/clip_store.dart';
 import 'package:opview/services/recorder/recorder.dart';
 
@@ -35,9 +37,9 @@ String formatClipDate(DateTime t, DateTime now) {
 }
 
 /// a grey rounded button, as in the mockups
-Widget galleryButton(double u, String text, VoidCallback onTap, {Key? key, Color? color, bool danger = false}) {
+Widget galleryButton(double u, String text, VoidCallback onTap, {Key? key, Color? color, bool danger = false, Color? fill}) {
   return Material(
-    color: danger ? const Color(0xFFC92231) : const Color(0xFF2E3034),
+    color: fill ?? (danger ? const Color(0xFFC92231) : const Color(0xFF2E3034)),
     borderRadius: BorderRadius.circular(12 * u),
     child: InkWell(
       key: key,
@@ -146,8 +148,62 @@ class _GalleryViewState extends State<GalleryView> {
     await _load();
   }
 
+  /// open [clip] in the player; what's no longer in Videos is forgotten
+  Future<void> _openClip(Clip clip) async {
+    setState(() => _open = clip);
+    final checked = await _rec.exporter.check(clip);
+    if (!mounted || identical(checked, clip)) return;
+    setState(() {
+      _clips = [for (final c in _clips ?? <Clip>[]) c.id == checked.id ? checked : c];
+      if (_open?.id == checked.id) _open = checked;
+    });
+  }
+
+  /// Export: a screen recording goes straight in; a clip with drive data asks what to make
+  Future<void> _export(Clip clip) async {
+    final x = _rec.exporter;
+    if (x.running) return;  // its note shows how far it is
+    if (!clip.hasDriveData) {
+      // in Videos already: show it there
+      final uri = clip.exports[ExportKind.recorded];
+      if (uri != null) {
+        await _rec.platform.openVideo(uri);
+      } else {
+        x.start(clip, const [ExportKind.recorded]);
+      }
+      return;
+    }
+    final choice = await showExportSheet(context, clip, widget.unit);
+    if (choice == null || !mounted) return;
+    x.start(clip, choice.kinds, size: choice.size);
+  }
+
+  /// Share…: the exported copy (asks which, when there are two)
+  Future<void> _share(Clip clip) async {
+    final k = await showSharePicker(context, clip, widget.unit);
+    final uri = k == null ? null : clip.exports[k];
+    if (uri != null) await _rec.platform.shareVideo(uri);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final u = widget.unit;
+    return Stack(children: [
+      Positioned.fill(child: _page()),
+      Positioned(
+        right: 24 * u,
+        bottom: 24 * u,
+        child: ExportNote(
+          exporter: _rec.exporter,
+          unit: u,
+          onOpen: (uri) => _rec.platform.openVideo(uri),
+          onShare: _share,
+        ),
+      ),
+    ]);
+  }
+
+  Widget _page() {
     final open = _open;
     if (open != null) {
       return ClipPlayer(
@@ -159,8 +215,10 @@ class _GalleryViewState extends State<GalleryView> {
         mapTiles: widget.mapTiles,
         onBack: () => setState(() => _open = null),
         onStar: (s) => _star(open, s),
-        onShare: () => _rec.platform.share(open.video.path),
+        onExport: () => _export(open),
+        onShare: open.inVideos ? () => _share(open) : null,
         onDelete: () => _delete([open]),
+        exporter: _rec.exporter,
       );
     }
     final u = widget.unit;
@@ -294,13 +352,19 @@ class _GalleryViewState extends State<GalleryView> {
     final selected = _selected.contains(clip.id);
     return InkWell(
       key: ValueKey('clip_${clip.id}'),
-      onTap: () => setState(() {
+      onTap: () {
         if (_selecting) {
-          selected ? _selected.remove(clip.id) : _selected.add(clip.id);
+          setState(() {
+            if (selected) {
+              _selected.remove(clip.id);
+            } else {
+              _selected.add(clip.id);
+            }
+          });
         } else {
-          _open = clip;
+          _openClip(clip);
         }
-      }),
+      },
       borderRadius: BorderRadius.circular(16 * u),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -318,6 +382,18 @@ class _GalleryViewState extends State<GalleryView> {
                   ),
                 ),
                 Positioned(right: 10 * u, bottom: 10 * u, child: _badge(formatRecordingTime(clip.duration), const Color(0xBF000000))),
+                if (clip.inVideos)
+                  Positioned(
+                    left: 10 * u,
+                    bottom: 10 * u,
+                    child: Container(
+                      key: ValueKey('inVideos_${clip.id}'),
+                      padding: EdgeInsets.symmetric(horizontal: 10 * u, vertical: 4 * u),
+                      decoration: BoxDecoration(color: const Color(0xBF000000), borderRadius: BorderRadius.circular(8 * u)),
+                      child: Text('⤓ in Videos',
+                          style: TextStyle(color: const Color(0xFF7FE39B), fontSize: 17 * u, fontWeight: FontWeight.bold, height: 1.0)),
+                    ),
+                  ),
                 if (clip.hasAlert) Positioned(left: 10 * u, top: 10 * u, child: _badge('ALERT', const Color(0xE6C92231))),
                 if (clip.starred)
                   Positioned(

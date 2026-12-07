@@ -1,5 +1,6 @@
 package org.dragonpilot.opview
 
+import android.Manifest
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -36,6 +37,11 @@ class MainActivity: FlutterActivity() {
     private var pendingStart: MethodChannel.Result? = null
     private val REQUEST_CAPTURE = 4101
     private val main = Handler(Looper.getMainLooper())
+
+    // Export to Videos (ClipExporter.kt); Android 9 and older ask for storage first
+    private var exporter: ClipExporter? = null
+    private val REQUEST_STORAGE = 4102
+    private var afterStorage: ((Boolean) -> Unit)? = null
 
     // Share › RiView from Google Maps (ShareActivity, ShareHub)
     private val SHARE_CHANNEL = "org.dragonpilot.opview/share"
@@ -289,20 +295,121 @@ class MainActivity: FlutterActivity() {
                     dir.mkdirs()
                     result.success(dir.absolutePath)
                 }
-                // hand a clip to another app (Files, a messenger...)
-                "share" -> {
-                    val path = call.arguments as? String
+                // Export to Videos (ClipExporter.kt): a file copied in as it is ({path, name})
+                "saveToVideos" -> withStorage(result) {
+                    val path = args["path"] as? String ?: ""
+                    val name = args["name"] as? String ?: File(path).name
+                    Thread({
+                        val r = runCatching { Videos.save(this, File(path), name).toString() }
+                        main.post {
+                            r.fold({ result.success(it) }, { result.error("save", it.message, null) })
+                        }
+                    }, "RiViewSaveVideo").start()
+                }
+                // {video, width, height, fps}: start a clip with its overlay drawn in
+                "exportBegin" -> withStorage(result) {
+                    exporter?.let { old -> old.post({ old.release() }) { old.quit() } }
+                    val src = File(args["video"] as? String ?: "")
+                    fun n(k: String, d: Int) = (args[k] as? Number)?.toInt() ?: d
+                    val dir = File(cacheDir, "export")
+                    dir.listFiles()?.forEach { it.delete() }
+                    val x = ClipExporter(src, File(dir, "export.mp4"), n("width", 1280) / 2 * 2, n("height", 720) / 2 * 2, n("fps", 20))
+                    exporter = x
+                    x.post({ x.begin() }) { r ->
+                        main.post {
+                            r.fold({ result.success(true) }, {
+                                android.util.Log.e("RiViewExport", "begin", it)
+                                x.post({ x.release() }) { x.quit() }
+                                if (exporter === x) exporter = null
+                                result.error("export", it.message, null)
+                            })
+                        }
+                    }
+                }
+                // {tUs, x, y, w, h (the camera image in output pixels), rgba, ow, oh (its size)}
+                "exportFrame" -> {
+                    val x = exporter
+                    if (x == null) {
+                        result.error("export", "not exporting", null)
+                    } else {
+                        fun n(k: String) = (args[k] as? Number)?.toInt() ?: 0
+                        val t = (args["tUs"] as? Number)?.toLong() ?: 0L
+                        val rect = VideoRect(n("x"), n("y"), n("w"), n("h"))
+                        val rgba = args["rgba"] as? ByteArray
+                        x.post({ x.frame(t, rect, rgba, n("ow"), n("oh")) }) { r ->
+                            main.post {
+                                r.fold({ result.success(true) }, {
+                                    android.util.Log.e("RiViewExport", "frame", it)
+                                    result.error("export", it.message, null)
+                                })
+                            }
+                        }
+                    }
+                }
+                // {name, cancel}: finish and save into Videos (its uri), or throw it away (null)
+                "exportEnd" -> {
+                    val x = exporter
+                    exporter = null
+                    val cancel = args["cancel"] as? Boolean ?: false
+                    val name = args["name"] as? String ?: "RiView.mp4"
+                    if (x == null) {
+                        result.success(null)
+                    } else {
+                        val file = File(File(cacheDir, "export"), "export.mp4")
+                        x.post({
+                            if (cancel) {
+                                x.release()
+                                null
+                            } else if (x.finish()) {
+                                Videos.save(this, file, name).toString()
+                            } else {
+                                throw java.io.IOException("nothing was exported")
+                            }
+                        }) { r ->
+                            file.delete()
+                            x.quit()
+                            main.post {
+                                r.fold({ result.success(it) }, {
+                                    android.util.Log.e("RiViewExport", "end", it)
+                                    result.error("export", it.message, null)
+                                })
+                            }
+                        }
+                    }
+                }
+                // [uri...] -> [still there...]
+                "videosExist" -> {
+                    val uris = (call.arguments as? List<*>)?.map { it as? String ?: "" } ?: emptyList()
+                    Thread({
+                        val there = uris.map { Videos.exists(this, it) }
+                        main.post { result.success(there) }
+                    }, "RiViewVideosExist").start()
+                }
+                // an exported video to another app (a messenger, Drive...)
+                "shareVideo" -> {
                     try {
-                        val uri = FileProvider.getUriForFile(this, "$packageName.updates", File(path ?: ""))
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "video/mp4"
-                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_STREAM, Uri.parse(call.arguments as? String ?: ""))
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        startActivity(Intent.createChooser(send, "Share clip").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        startActivity(Intent.createChooser(send, "Share video").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("share", e.message, null)
+                    }
+                }
+                // an exported video in Android's own viewer (the Gallery app)
+                "openVideo" -> {
+                    try {
+                        val view = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(Uri.parse(call.arguments as? String ?: ""), "video/*")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(view)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("open", e.message, null)
                     }
                 }
                 else -> result.notImplemented()
@@ -340,6 +447,30 @@ class MainActivity: FlutterActivity() {
             android.util.Log.e("RiViewRecord", "start stream", e)
             result.success(false)
         }
+    }
+
+    /** run [then] once saving to Videos is allowed; the call fails with "permission" if it isn't */
+    private fun withStorage(result: MethodChannel.Result, then: () -> Unit) {
+        if (!Videos.needsPermission ||
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        ) {
+            then()
+            return
+        }
+        if (afterStorage != null) {
+            result.error("permission", "already asking", null)
+            return
+        }
+        afterStorage = { ok -> if (ok) then() else result.error("permission", "Storage permission is needed to save to Videos", null) }
+        requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQUEST_STORAGE)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_STORAGE) return
+        val then = afterStorage ?: return
+        afterStorage = null
+        then(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
     }
 
     @Deprecated("Deprecated in Java")

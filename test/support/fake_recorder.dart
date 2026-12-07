@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:opview/services/app_settings.dart' show RecordMethod;
@@ -83,9 +84,51 @@ class FakeRecorderPlatform implements RecorderPlatform {
   @override
   Future<String?> clipDir() async => dir;
 
+  // -- Export to Videos --
+
+  /// uris saveToVideos/exportEnd hand out; [gone] are no longer in Videos
+  int _uri = 0;
+  final gone = <String>{};
+  /// false: frames fail
+  bool exportOk = true;
+  final frames = <Duration>[];
+
   @override
-  Future<void> share(String path) async {
-    calls.add('share $path');
+  Future<String?> saveToVideos(String path, String name) async {
+    calls.add('saveToVideos $name');
+    return 'content://media/video/${++_uri}';
+  }
+
+  @override
+  Future<bool> exportBegin({required String video, required int width, required int height, required int fps}) async {
+    calls.add('exportBegin ${width}x$height@$fps');
+    frames.clear();
+    return true;
+  }
+
+  @override
+  Future<bool> exportFrame({required Duration at, required Rect videoRect, required Uint8List rgba, required int rgbaWidth, required int rgbaHeight}) async {
+    frames.add(at);
+    return exportOk;
+  }
+
+  @override
+  Future<String?> exportEnd({required String name, bool cancel = false}) async {
+    calls.add(cancel ? 'exportEnd cancel' : 'exportEnd $name');
+    return cancel ? null : 'content://media/video/${++_uri}';
+  }
+
+  @override
+  Future<List<bool>> videosExist(List<String> uris) async => [for (final u in uris) !gone.contains(u)];
+
+  @override
+  Future<void> shareVideo(String uri) async {
+    calls.add('shareVideo $uri');
+  }
+
+  @override
+  Future<void> openVideo(String uri) async {
+    calls.add('openVideo $uri');
   }
 
   @override

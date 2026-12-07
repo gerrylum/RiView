@@ -134,6 +134,50 @@ double turnGuidanceOpacity(double distance) {
   return ((navGuidanceRange - distance) / navGuidanceFadeIn).clamp(0.0, 1.0).toDouble();
 }
 
+// -- the destination pin (claude/riview-3d-destination-pin-design.md) --
+
+/// a teardrop pin [pinHeight] m tall, its tip [pinHover] m above the road, [pinSide] m to the
+/// side of the route at the destination; it bobs [pinBob] m over [pinCycle] s, and rings ripple
+/// out on the ground under it, one every [pinRipple] s
+const pinHover = 3.4;
+const pinHeight = 4.2;
+const pinSide = 6.5;
+const pinBob = 0.25;
+const pinCycle = 1.6;
+const pinRipple = 1.0;
+
+/// on screen the pin is never shorter or taller than these (px on a 1080 px tall screen)
+const pinMinPx = 34.0;
+const pinMaxPx = 190.0;
+
+/// it fades out as the truck pulls up: fully there at [pinNearFade].$2 m, gone at .$1
+const pinNearFade = (3.0, 8.0);
+
+/// the side of the road the destination is on: +1 right, -1 left, 0 straight ahead (unknown)
+int arriveSide(String modifier) => modifier.contains('right') ? 1 : (modifier.contains('left') ? -1 : 0);
+
+/// how strongly the destination pin shows at [distance] from the destination, 0..1: in from
+/// [navGuidanceRange] as the chevrons are, out as it's reached
+double destinationPinOpacity(double distance) {
+  if (!distance.isFinite || distance > navGuidanceRange || distance <= pinNearFade.$1) return 0;
+  final fadeIn = (navGuidanceRange - distance) / navGuidanceFadeIn;
+  final fadeOut = (distance - pinNearFade.$1) / (pinNearFade.$2 - pinNearFade.$1);
+  return min(fadeIn, fadeOut).clamp(0.0, 1.0).toDouble();
+}
+
+/// where the pin stands on the ground: [distance] along the path, [pinSide] m to [side]
+(double, double) destinationSpot(List<double> pathX, List<double> pathY, double distance, int side) {
+  final (x, y, h) = pointAlong(pathX, pathY, distance);
+  return (x - side * pinSide * sin(h), y + side * pinSide * cos(h));
+}
+
+/// the pin's animation at [t] s: (bob in m, glow 0..1, the two rings' phases 0..1)
+(double, double, double, double) pinMotion(double t) {
+  final a = 2 * pi * t / pinCycle;
+  final ring = (t / pinRipple) % 1.0;
+  return (pinBob * sin(a), 0.5 + 0.5 * cos(a), ring, (ring + 0.5) % 1.0);
+}
+
 /// one chevron: a ">" [size] m across, hovering at ([x], [y], [z]) and pointing along [heading],
 /// turned to face the camera (at the origin) so it reads as an arrow from the side; its depth
 /// trails behind it. Returns the front and back outlines and how much it shows (0..1): it fades

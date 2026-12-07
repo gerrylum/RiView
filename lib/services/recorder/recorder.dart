@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import 'package:opview/services/recorder/drive_data.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
+import 'package:opview/services/recorder/clip_export.dart';
 import 'package:opview/services/recorder/clip_store.dart';
 import 'package:opview/services/recorder/recorder_platform.dart';
 
@@ -82,6 +83,20 @@ class Recorder extends ChangeNotifier {
   /// the camera stream's video track ("Camera + drive data" records it)
   final ValueListenable<String?>? videoTrack;
 
+  /// Export to Videos (clip_export.dart): one at a time, waiting while a clip records
+  late final ClipExporter exporter = ClipExporter(
+    platform: platform,
+    store: store,
+    settings: settings,
+    busy: () => recording,
+    overlayFrames: _overlayFrames,
+    onClipChanged: () {
+      clipsVersion++;
+      notifyListeners();
+    },
+  );
+  final OverlayFramesFactory _overlayFrames;
+
   ClipStore? _store;
   DriveDataLog? _log;
   /// how the running capture records (the setting may have changed since)
@@ -107,7 +122,9 @@ class Recorder extends ChangeNotifier {
     DateTime Function()? clock,
     ClipStore? store,
     DriveDataLog? driveLog,
+    OverlayFramesFactory overlayFrames = offscreenOverlayFrames,
   })  : _store = store,
+        _overlayFrames = overlayFrames,
         _log = driveLog,
         clock = clock ?? DateTime.now,
         log = DriveEventLog(clock: clock),
@@ -402,6 +419,7 @@ class Recorder extends ChangeNotifier {
     uiState.removeListener(_onUiState);
     settings.removeListener(_onSettings);
     videoTrack?.removeListener(_onTrack);
+    exporter.dispose();
     super.dispose();
   }
 }

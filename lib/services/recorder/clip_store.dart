@@ -32,6 +32,18 @@ class DriveEvent {
   int get hashCode => Object.hash(at, kind);
 }
 
+/// the versions of a clip that Export puts in Android's Videos
+enum ExportKind {
+  /// a "Camera + drive data" clip with the overlay drawn in
+  overlay,
+
+  /// a "Camera + drive data" clip as recorded: the camera alone
+  camera,
+
+  /// a screen recording, which has the overlay in it already
+  recorded,
+}
+
 class Clip {
   final File video;
   final DateTime start;
@@ -44,6 +56,9 @@ class Clip {
   /// the video is the camera alone, and [driveData] has what to draw over it
   final bool hasDriveData;
 
+  /// what has been exported to Android's Videos, and its content uri there
+  final Map<ExportKind, String> exports;
+
   const Clip({
     required this.video,
     required this.start,
@@ -53,6 +68,7 @@ class Clip {
     this.events = const [],
     this.bytes = 0,
     this.hasDriveData = false,
+    this.exports = const {},
   });
 
   String get id => video.uri.pathSegments.last.replaceAll('.mp4', '');
@@ -61,7 +77,12 @@ class Clip {
   File get driveData => driveDataFor(video);
   bool get hasAlert => events.any((e) => e.kind == DriveEventKind.alert);
 
-  Clip copyWith({bool? starred}) => Clip(
+  /// what Export can make of this clip
+  List<ExportKind> get exportKinds => hasDriveData ? const [ExportKind.overlay, ExportKind.camera] : const [ExportKind.recorded];
+
+  bool get inVideos => exports.isNotEmpty;
+
+  Clip copyWith({bool? starred, Map<ExportKind, String>? exports}) => Clip(
         video: video,
         start: start,
         duration: duration,
@@ -70,6 +91,7 @@ class Clip {
         events: events,
         bytes: bytes,
         hasDriveData: hasDriveData,
+        exports: exports ?? this.exports,
       );
 
   Map<String, dynamic> toJson() => {
@@ -78,7 +100,17 @@ class Clip {
         'bufferedMs': buffered.inMilliseconds,
         'starred': starred,
         'events': [for (final e in events) e.toJson()],
+        if (exports.isNotEmpty) 'exports': {for (final e in exports.entries) e.key.name: e.value},
       };
+}
+
+/// a clip's sidecar 'exports' ({kind: uri}); what can't be read is left out
+Map<ExportKind, String> parseExports(Object? j) {
+  if (j is! Map) return const {};
+  return {
+    for (final k in ExportKind.values)
+      if (j[k.name] is String && (j[k.name] as String).isNotEmpty) k: j[k.name] as String,
+  };
 }
 
 /// where a clip's drive data goes
@@ -136,7 +168,21 @@ class ClipStore {
       events: (j['events'] as List? ?? const []).map(DriveEvent.fromJson).whereType<DriveEvent>().toList(),
       bytes: bytes,
       hasDriveData: hasDriveData,
+      exports: parseExports(j['exports']),
     );
+  }
+
+  /// [clip] with [kind] now in Videos at [uri] (null: no longer there)
+  Future<Clip> setExport(Clip clip, ExportKind kind, String? uri) async {
+    final exports = {...clip.exports};
+    if (uri == null) {
+      exports.remove(kind);
+    } else {
+      exports[kind] = uri;
+    }
+    final c = clip.copyWith(exports: exports);
+    await save(c);
+    return c;
   }
 
   Future<void> save(Clip clip) => clip.meta.writeAsString(jsonEncode(clip.toJson()));

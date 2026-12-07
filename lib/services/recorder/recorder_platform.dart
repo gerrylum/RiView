@@ -1,7 +1,6 @@
 // the Android side of Record (MainActivity, RecorderService, ScreenCapture.kt)
 
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:opview/services/app_settings.dart' show RecordMethod;

@@ -7,7 +7,6 @@ import 'package:opview/selfdrive/ui/gallery/clip_player.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
 import 'package:opview/selfdrive/ui/gallery/export_ui.dart';
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
-import 'package:opview/services/recorder/clip_export.dart';
 import 'package:opview/services/recorder/clip_store.dart';
 import 'package:opview/services/recorder/recorder.dart';
 

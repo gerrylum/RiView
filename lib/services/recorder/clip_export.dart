@@ -7,6 +7,7 @@
 // into the encoder. One export runs at a time, in the background, and waits while Record records
 
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';

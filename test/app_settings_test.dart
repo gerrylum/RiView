@@ -312,7 +312,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('mapKeyField')), '  pk.good.token ');
       await tester.tap(find.byKey(const ValueKey('mapKeySave')));
       await tester.pumpAndSettle();
-      expect(tried, ['pk.bad.token', 'goodKEY1234567890']);
+      expect(tried, ['pk.bad.token', 'pk.good.token']);
       expect(find.byKey(const ValueKey('mapKeyDialog')), findsNothing);
       expect(settings.mapboxToken, 'pk.good.token');
       expect(find.text('Your token ··· oken'), findsOneWidget);

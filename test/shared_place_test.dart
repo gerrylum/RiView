@@ -75,7 +75,7 @@ void main() {
   });
 
   group('resolving', () {
-    /// answers by URL: a redirect, a page, or MapTiler's geocoding
+    /// answers by URL: a redirect, a page, or Mapbox's search
     http.Client web(Map<String, http.Response Function()> answers, {List<String>? asked, List<String>? agents}) =>
         MockClient((r) async {
           asked?.add(r.url.toString());
@@ -128,18 +128,18 @@ void main() {
                   '<script>APP_INITIALIZATION_STATE=[[[13349.08,-96.9736192,33.2332013]</script>',
                   200),
             })),
-        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('MapTiler key'))),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('Mapbox token'))),
       );
     });
 
-    test('no coordinates anywhere: the address is looked up with MapTiler, as matches to pick', () async {
+    test('no coordinates anywhere: the address is looked up with Mapbox, as matches to pick', () async {
       final asked = <String>[];
       final r = await resolveSharedPlace('Some Cafe\n123 Main St, Vancouver\nhttps://maps.app.goo.gl/AbC123',
           mapKey: 'abcDEF1234567890',
           client: web({
             'https://maps.app.goo.gl/': () => http.Response('<html>no map here</html>', 200),
-            'https://api.maptiler.com/geocoding/': () => http.Response(
-                '{"features":[{"text":"Some Cafe","place_name":"Some Cafe, 123 Main St, Vancouver","center":[-123.1,49.28]}]}', 200),
+            'https://api.mapbox.com/search/searchbox/v1/forward': () => http.Response(
+                '{"features":[{"properties":{"name":"Some Cafe","full_address":"Some Cafe, 123 Main St, Vancouver"},"geometry":{"coordinates":[-123.1,49.28]}}]}', 200),
           }, asked: asked));
       expect(r.place, isNull);  // a lookup is never sent by itself
       final p = r.matches.single;
@@ -147,7 +147,7 @@ void main() {
       expect(p.name, 'Some Cafe');
       expect(p.address, '123 Main St, Vancouver');
       expect(r.lookedUp, 'Some Cafe, 123 Main St, Vancouver');
-      expect(asked.last, contains('Some%20Cafe'));
+      expect(Uri.parse(asked.last).queryParameters['q'], 'Some Cafe, 123 Main St, Vancouver');
     });
 
     group("Gerry's post office (2026-11-06): a link with only Google's place id", () {
@@ -177,10 +177,10 @@ void main() {
               short: () => redirect(place),
               'https://www.google.com/': () => http.Response('<html></html>', 200),
               'https://maps.google.com/': () => http.Response('<html></html>', 200),
-              'https://api.maptiler.com/geocoding/': () => http.Response(
+              'https://api.mapbox.com/search/searchbox/v1/forward': () => http.Response(
                   '{"features":['
-                  '{"text":"United States Post Office","place_name":"United States Post Office, Nome, Alaska","center":[-165.4,64.5]},'
-                  '{"text":"United States Post Office","place_name":"United States Post Office, Aubrey, Texas","center":[-96.9736,33.2332]}]}',
+                  '{"properties":{"name":"United States Post Office","full_address":"United States Post Office, Nome, Alaska"},"geometry":{"coordinates":[-165.4,64.5]}},'
+                  '{"properties":{"name":"United States Post Office","full_address":"United States Post Office, Aubrey, Texas"},"geometry":{"coordinates":[-96.9736,33.2332]}}]}',
                   200),
             }));
         expect(r.place, isNull);
@@ -196,19 +196,19 @@ void main() {
               lat: 33.30,
               lon: -96.98,
               client: web({
-                'https://api.maptiler.com/geocoding/': () => http.Response(
-                    '{"features":[{"text":"United States Post Office","place_name":"x, Nome, Alaska","center":[-165.4,64.5]}]}', 200),
+                'https://api.mapbox.com/search/searchbox/v1/forward': () => http.Response(
+                    '{"features":[{"properties":{"name":"United States Post Office","full_address":"x, Nome, Alaska"},"geometry":{"coordinates":[-165.4,64.5]}}]}', 200),
               })),
           throwsA(isA<StateError>().having((e) => e.message, 'message', contains('near the truck'))),
         );
       });
     });
 
-    test('no coordinates and no MapTiler key says so', () async {
+    test('no coordinates and no Mapbox token says so', () async {
       expect(
         () => resolveSharedPlace('Some Cafe\nhttps://maps.app.goo.gl/AbC123',
             client: web({'https://maps.app.goo.gl/': () => http.Response('<html></html>', 200)})),
-        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('MapTiler key'))),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('Mapbox token'))),
       );
     });
 

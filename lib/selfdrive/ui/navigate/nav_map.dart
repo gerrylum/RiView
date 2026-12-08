@@ -1,4 +1,4 @@
-// the map for Navigate and the mini map while driving: MapTiler tiles drawn by flutter_map,
+// the map for Navigate and the mini map while driving: Mapbox tiles drawn by flutter_map,
 // navd's route, the truck (comma GPS) and the destination. Heading up while it follows the truck
 // (Gerry 2026-11-05); dragging stops following until the recentre button
 
@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
-import 'package:opview/services/nav/maptiler.dart';
+import 'package:opview/services/nav/mapbox.dart';
 
 const navRouteColor = Color(0xFF3D8BFF);
 const navPinColor = Color(0xFFFF4D4D);
@@ -36,10 +36,10 @@ class NavMap extends StatefulWidget {
 
   final double zoom;
 
-  /// MapTiler's light street map instead of the dark one (Settings > Navigation)
+  /// Mapbox's Navigation Day map instead of Navigation Night (Settings > Navigation)
   final bool light;
 
-  /// the driver's MapTiler key for the tiles; none (or in tests) draws the map without them
+  /// the driver's Mapbox token for the tiles; none (or in tests) draws the map without them
   final String? mapKey;
 
   const NavMap({
@@ -65,7 +65,7 @@ class NavMapState extends State<NavMap> {
 
   // one tile provider for the map's life (it holds the HTTP client); the headers must be a map
   // flutter_map can add to
-  late final _tileProvider = NetworkTileProvider(headers: {...mapTilerHeaders});
+  late final _tileProvider = NetworkTileProvider(headers: {...mapboxHeaders});
   bool _ready = false;
   bool following = true;
   (double, double, double)? _lastGps;
@@ -230,7 +230,7 @@ class NavMapState extends State<NavMap> {
           ],
         ),
       ),
-      // MapTiler and OpenStreetMap must be credited on the map
+      // Mapbox and OpenStreetMap must be credited on the map
       Positioned(
         right: 8 * u,
         bottom: 6 * u,
@@ -239,7 +239,7 @@ class NavMapState extends State<NavMap> {
       if (!widget.tiles)
         Center(
           child: Text(
-            'No map: add a MapTiler key in Settings › Navigation',
+            'No map: add a Mapbox token in Settings › Navigation',
             key: const ValueKey('navNoKey'),
             style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 20 * u),
           ),

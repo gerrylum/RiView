@@ -51,7 +51,7 @@ jobs:
         run: echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
 
       - name: Build APK
-        # no MapTiler key in the build: each driver enters their own (Settings > Navigation)
+        # no Mapbox token in the build: each driver enters their own (Settings > Navigation)
         run: |
           flutter build apk --release --target-platform android-arm64 --build-number "$BUILD_NUMBER" \
             --dart-define=OPVIEW_BUILD="${GITHUB_REF_NAME}-${GITHUB_SHA::7}"

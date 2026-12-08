@@ -285,48 +285,48 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('clearHome')));
       await tester.pumpAndSettle();
       expect(settings.navHome, isNull);
-      await tester.ensureVisible(find.byKey(const ValueKey('choice_mapStyle_Streets')));
+      await tester.ensureVisible(find.byKey(const ValueKey('choice_mapStyle_Day')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('choice_mapStyle_Streets')));
+      await tester.tap(find.byKey(const ValueKey('choice_mapStyle_Day')));
       await tester.pumpAndSettle();
       expect(settings.mapStyle, MapStyle.streets);
     });
 
-    testWidgets('Navigation: the MapTiler key is tried, then saved; Remove takes it away', (tester) async {
+    testWidgets('Navigation: the Mapbox token is checked, then saved; Remove takes it away', (tester) async {
       final tried = <String>[];
       final settings = await open(tester, page: SettingsCategory.navigation, checkMapKey: (k) async {
         tried.add(k);
-        return k == 'goodKEY1234567890' ? null : 'MapTiler refused the key (403)';
+        return k == 'pk.good.token' ? null : 'Mapbox refused the token (401): check it';
       });
       expect(find.text('Not set: the map and search are off'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('mapKeyAdd')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('mapKeyDialog')), findsOneWidget);
 
-      await tester.enterText(find.byKey(const ValueKey('mapKeyField')), 'badKEY1234567890');
+      await tester.enterText(find.byKey(const ValueKey('mapKeyField')), 'pk.bad.token');
       await tester.tap(find.byKey(const ValueKey('mapKeySave')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('mapKeyError')), findsOneWidget);
-      expect(settings.mapTilerKey, isNull);  // not saved
+      expect(settings.mapboxToken, isNull);  // not saved
 
-      await tester.enterText(find.byKey(const ValueKey('mapKeyField')), '  goodKEY1234567890 ');
+      await tester.enterText(find.byKey(const ValueKey('mapKeyField')), '  pk.good.token ');
       await tester.tap(find.byKey(const ValueKey('mapKeySave')));
       await tester.pumpAndSettle();
-      expect(tried, ['badKEY1234567890', 'goodKEY1234567890']);
+      expect(tried, ['pk.bad.token', 'goodKEY1234567890']);
       expect(find.byKey(const ValueKey('mapKeyDialog')), findsNothing);
-      expect(settings.mapTilerKey, 'goodKEY1234567890');
-      expect(find.text('Your key ··· 7890'), findsOneWidget);
+      expect(settings.mapboxToken, 'pk.good.token');
+      expect(find.text('Your token ··· oken'), findsOneWidget);
       final again = AppSettings();
       await again.load();
-      expect(again.mapTilerKey, 'goodKEY1234567890');
+      expect(again.mapboxToken, 'pk.good.token');
 
       await tester.tap(find.byKey(const ValueKey('mapKeyRemove')));
       await tester.pumpAndSettle();
-      expect(settings.mapTilerKey, isNull);
+      expect(settings.mapboxToken, isNull);
       expect(find.byKey(const ValueKey('mapKeyAdd')), findsOneWidget);
       final gone = AppSettings();
       await gone.load();
-      expect(gone.mapTilerKey, isNull);
+      expect(gone.mapboxToken, isNull);
     });
 
     testWidgets('Navigation: Add place finds an address, names it and keeps it; Rename and Delete', (tester) async {
@@ -375,7 +375,7 @@ void main() {
     });
 
     testWidgets('Add place says why nothing came back', (tester) async {
-      await open(tester, page: SettingsCategory.navigation, findPlaces: (q) async => throw StateError('Add a MapTiler key above first'));
+      await open(tester, page: SettingsCategory.navigation, findPlaces: (q) async => throw StateError('Add a Mapbox token above first'));
       await tester.ensureVisible(find.byKey(const ValueKey('savedAdd')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('savedAdd')));
@@ -383,7 +383,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('savedAddQuery')), 'gym');
       await tester.tap(find.byKey(const ValueKey('savedAddFind')));
       await tester.pumpAndSettle();
-      expect(find.text('Add a MapTiler key above first'), findsOneWidget);
+      expect(find.text('Add a Mapbox token above first'), findsOneWidget);
     });
 
     testWidgets('Paste puts the clipboard in the key field', (tester) async {

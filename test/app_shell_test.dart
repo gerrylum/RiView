@@ -165,7 +165,7 @@ void main() {
 
     testWidgets('the keyboard covers the bottom of the screen: nothing shrinks, Navigate goes wide above it', (tester) async {
       _screen(tester, 1920, 1000);
-      final settings = AppSettings()..mapTilerKey = 'abcDEF1234567890';
+      final settings = AppSettings()..mapboxToken = 'pk.test.token';
       await tester.pumpWidget(MaterialApp(
         home: AppShell(
           uiState: _withDevice(),
@@ -240,7 +240,7 @@ void main() {
       expect(sent, [(49.28, -123.12)]);
     });
 
-    testWidgets('Navigate without a MapTiler key: Add key opens Settings at Navigation', (tester) async {
+    testWidgets('Navigate without a Mapbox token: Add token opens Settings at Navigation', (tester) async {
       _screen(tester, 1920, 1000);
       await tester.pumpWidget(MaterialApp(
         home: AppShell(uiState: _withDevice(), settings: AppSettings(), sendNavDestination: (_) async => true, mapTiles: false),

@@ -45,7 +45,7 @@ class AppShell extends StatefulWidget {
   /// without it Navigate says it is unavailable
   final SendDestination? sendNavDestination;
 
-  /// Navigate's search; MapTiler unless replaced (tests)
+  /// Navigate's search; Mapbox unless replaced (tests)
   final PlaceSearch? placeSearch;
 
   /// Navigate's map tiles (off in tests)
@@ -63,7 +63,7 @@ class AppShell extends StatefulWidget {
   /// places shared from Google Maps (Share › RiView): each opens Navigate with it
   final SharedPlaces? sharedPlaces;
 
-  /// reads a share; replaceable in tests (Google's links and MapTiler otherwise)
+  /// reads a share; replaceable in tests (Google's links and Mapbox otherwise)
   final SharedPlaceResolver? resolveShared;
 
   const AppShell({

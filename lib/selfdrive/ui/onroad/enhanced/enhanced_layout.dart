@@ -142,7 +142,7 @@ class EnhancedLayout extends StatelessWidget {
   /// the mini map's style while navigating
   final MapStyle mapStyle;
 
-  /// the driver's MapTiler key: without one there is no mini map (the turn banner stays)
+  /// the driver's Mapbox token: without one there is no mini map (the turn banner stays)
   final String? mapKey;
 
   /// load the mini map's tiles (off in tests)

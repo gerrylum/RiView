@@ -4,7 +4,7 @@
 //                   speed limit sign
 //   Display         brightness, clock, keep the screen on
 //   Recording       Keep the last, storage limit, what is stored, delete unstarred clips
-//   Navigation      the driver's MapTiler key, the comma's navigation and GPS, Home / Work, recent
+//   Navigation      the driver's Mapbox token, the comma's navigation and GPS, Home / Work, recent
 //                   places, map style
 //   Comma device    the connection, the comma's own settings (read only), camera, reconnect
 //   Updates & about in-app updates, version, licences
@@ -19,7 +19,7 @@ import 'package:opview/selfdrive/ui/navigate/navigate_view.dart' show askPlaceNa
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
-import 'package:opview/services/nav/maptiler.dart';
+import 'package:opview/services/nav/mapbox.dart';
 import 'package:opview/services/nav/places.dart';
 import 'package:opview/services/nav/shared_place.dart';
 import 'package:opview/services/recorder/clip_store.dart';
@@ -76,11 +76,11 @@ class SettingsPage extends StatefulWidget {
   final VoidCallback? onChangeHost;
   final VoidCallback? onReconnect;
 
-  /// tries a MapTiler key before it is saved: null when it works, otherwise why not (a real
-  /// request to MapTiler unless replaced, in tests)
+  /// tries a Mapbox token before it is saved: null when it works, otherwise why not (a real
+  /// request to Mapbox unless replaced, in tests)
   final Future<String?> Function(String key)? checkMapKey;
 
-  /// finds places for "Add place…" (an address, a name, or a Google Maps link); MapTiler and
+  /// finds places for "Add place…" (an address, a name, or a Google Maps link); Mapbox and
   /// Google unless replaced, in tests
   final Future<List<Place>> Function(String query)? findPlaces;
 
@@ -441,9 +441,9 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     }
     final navOn = st.navigationEnabled;
-    final key = s.mapTilerKey;
+    final key = s.mapboxToken;
     return _columns([
-      _cardBox('MAPTILER KEY', [
+      _cardBox('MAPBOX TOKEN', [
         Row(children: [
           Container(
             width: 14 * u,
@@ -452,21 +452,21 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           SizedBox(width: 12 * u),
           Expanded(
-            child: Text(key == null ? 'Not set: the map and search are off' : 'Your key ··· ${key.length > 4 ? key.substring(key.length - 4) : key}',
+            child: Text(key == null ? 'Not set: the map and search are off' : 'Your token ··· ${key.length > 4 ? key.substring(key.length - 4) : key}',
                 key: const ValueKey('mapKeyStatus'),
                 maxLines: 2,
                 style: TextStyle(color: Colors.white, fontSize: 24 * u, fontWeight: FontWeight.bold)),
           ),
           SizedBox(width: 12 * u),
           if (key == null)
-            _button('Add key…', _editMapKey, primary: true, key: 'mapKeyAdd')
+            _button('Add token…', _editMapKey, primary: true, key: 'mapKeyAdd')
           else ...[
             _button('Change…', _editMapKey, key: 'mapKeyChange'),
             SizedBox(width: 10 * u),
-            _button('Remove', () => s.setMapTilerKey(null), key: 'mapKeyRemove'),
+            _button('Remove', () => s.setMapboxToken(null), key: 'mapKeyRemove'),
           ],
         ]),
-      ], sub: mapTilerKeyHelp),
+      ], sub: mapboxTokenHelp),
       _cardBox('ON THE COMMA', [
         _valueRow('Navigation', navOn == null ? '–' : (navOn ? 'on' : 'off: turn it on on the comma'),
             color: navOn == true ? _green : (navOn == false ? _amber : _value), sub: 'The comma plans the route (needs prime and a GPS fix)'),
@@ -495,12 +495,12 @@ class _SettingsPageState extends State<SettingsPage> {
       ]),
       _cardBox('MAP', [
         _choices<MapStyle>('mapStyle', MapStyle.values, s.mapStyle, mapStyleLabel, s.setMapStyle),
-        _valueRow('Map data', '© MapTiler © OpenStreetMap'),
+        _valueRow('Map data', mapAttribution),
       ], sub: 'Navigate\'s map and the mini map while driving'),
     ]);
   }
 
-  /// asks for a MapTiler key, tries it, and saves it once it works
+  /// asks for a Mapbox token, tries it, and saves it once it works
   Future<void> _editMapKey() async {
     final field = TextEditingController();
     final check = widget.checkMapKey;
@@ -516,10 +516,10 @@ class _SettingsPageState extends State<SettingsPage> {
             error = null;
           });
           final k = field.text.trim();
-          final why = check != null ? await check(k) : await checkMapTilerKey(client ??= http.Client(), k);
+          final why = check != null ? await check(k) : await checkMapboxToken(client ??= http.Client(), k);
           if (!dialogContext.mounted) return;
           if (why == null) {
-            await s.setMapTilerKey(k);
+            await s.setMapboxToken(k);
             if (dialogContext.mounted) Navigator.of(dialogContext).pop();
           } else {
             setDialog(() {
@@ -538,11 +538,11 @@ class _SettingsPageState extends State<SettingsPage> {
         return AlertDialog(
           key: const ValueKey('mapKeyDialog'),
           backgroundColor: const Color(0xFF16171A),
-          title: const Text('MapTiler key'),
+          title: const Text('Mapbox token'),
           content: SizedBox(
             width: 640,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text(mapTilerKeyHelp, style: TextStyle(color: _label)),
+              const Text(mapboxTokenHelp, style: TextStyle(color: _label)),
               const SizedBox(height: 16),
               Row(children: [
                 Expanded(
@@ -553,7 +553,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     autocorrect: false,
                     enableSuggestions: false,
                     onSubmitted: (_) => checking ? null : save(),
-                    decoration: const InputDecoration(hintText: 'Paste your key'),
+                    decoration: const InputDecoration(hintText: 'Paste your token (pk.…)'),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -561,7 +561,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ]),
               if (checking) ...[
                 const SizedBox(height: 14),
-                const Text('Trying the key with MapTiler…', style: TextStyle(color: _label)),
+                const Text('Checking the token with Mapbox…', style: TextStyle(color: _label)),
               ],
               if (error != null) ...[
                 const SizedBox(height: 14),
@@ -585,7 +585,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (name != null) await s.renameNavSaved(i, name);
   }
 
-  /// places for "Add place…": a Google Maps link's place, or MapTiler's matches near the truck
+  /// places for "Add place…": a Google Maps link's place, or Mapbox's matches near the truck
   Future<List<Place>> _find(String query) async {
     final f = widget.findPlaces;
     if (f != null) return f(query);
@@ -594,11 +594,11 @@ class _SettingsPageState extends State<SettingsPage> {
     final client = http.Client();
     try {
       if (looksLikeMapsLink(query)) {
-        final r = await resolveSharedPlace(query, client: client, mapKey: s.mapTilerKey, lat: lat, lon: lon);
+        final r = await resolveSharedPlace(query, client: client, mapKey: s.mapboxToken, lat: lat, lon: lon);
         return r.place != null ? [r.place!] : r.matches;
       }
-      final key = s.mapTilerKey;
-      if (key == null) throw StateError('Add a MapTiler key above first, or paste a Google Maps link');
+      final key = s.mapboxToken;
+      if (key == null) throw StateError('Add a Mapbox token above first, or paste a Google Maps link');
       return await searchPlaces(client, key, query, lat: lat, lon: lon);
     } finally {
       client.close();
@@ -763,7 +763,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _valueRow('Version', widget.updater.installed),
           _valueRow('Source', 'gerrylum/riview'),
           _row('Licences', _button('View', () => showLicensePage(context: context, applicationName: 'RiView'), key: 'licences')),
-          _valueRow('Map data', '© MapTiler © OpenStreetMap'),
+          _valueRow('Map data', mapAttribution),
         ]),
       ]);
 

@@ -1,4 +1,4 @@
-// Navigate: MapTiler search, the comma's GPS / route / next turn, the Navigate screen, and the
+// Navigate: Mapbox search, the comma's GPS / route / next turn, the Navigate screen, and the
 // turn banner and mini map on the driving view
 
 import 'dart:async';
@@ -15,7 +15,7 @@ import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/impl/cereal_adapter.dart';
-import 'package:opview/services/nav/maptiler.dart';
+import 'package:opview/services/nav/mapbox.dart';
 import 'package:opview/services/nav/places.dart';
 import 'package:opview/services/nav/shared_place.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -55,65 +55,84 @@ UIState _routing() {
 }
 
 void main() {
-  group('MapTiler', () {
+  group('Mapbox', () {
     test('the search request', () {
-      final u = geocodingUri('costco tus', lat: 33.7, lon: -117.8, key: 'K');
-      expect(u.host, 'api.maptiler.com');
-      expect(u.path, '/geocoding/costco%20tus.json');
-      expect(u.queryParameters['key'], 'K');
+      final u = geocodingUri(' costco tus ', lat: 33.7, lon: -117.8, token: 'pk.a.b');
+      expect(u.host, 'api.mapbox.com');
+      expect(u.path, '/search/searchbox/v1/forward');
+      expect(u.queryParameters['q'], 'costco tus');
+      expect(u.queryParameters['access_token'], 'pk.a.b');
       expect(u.queryParameters['proximity'], '-117.8,33.7');
-      expect(u.queryParameters['autocomplete'], 'true');
-      expect(geocodingUri('x', key: 'K').queryParameters.containsKey('proximity'), isFalse);
+      expect(u.queryParameters['auto_complete'], 'true');
+      expect(u.queryParameters['limit'], '6');
+      expect(geocodingUri('x', token: 'pk.a.b').queryParameters.containsKey('proximity'), isFalse);
+      expect(geocodingUri('x', token: 'pk.a.b', limit: 50).queryParameters['limit'], '10');  // Mapbox's most
     });
 
     test('the answer', () {
-      final places = parseGeocoding('''{"type":"FeatureCollection","features":[
-        {"text":"Costco","place_name":"Costco, 2655 El Camino Real, Tustin, California, United States","center":[-117.8143,33.7341]},
-        {"text":"","place_name":"Somewhere Rd","center":[-117.0,33.0]},
-        {"text":"Broken","place_name":"x","center":[1]}
-      ]}''');
-      expect(places.length, 2);
+      final places = parseGeocoding("""{"type":"FeatureCollection","features":[
+        {"type":"Feature","geometry":{"type":"Point","coordinates":[-117.8143,33.7341]},
+         "properties":{"name":"Costco","full_address":"2655 El Camino Real, Tustin, California 92782, United States","place_formatted":"Tustin, California 92782, United States"}},
+        {"type":"Feature","geometry":{"type":"Point","coordinates":[-117.0,33.0]},
+         "properties":{"name":"12 Somewhere Rd","full_address":"12 Somewhere Rd, Irvine, California"}},
+        {"type":"Feature","properties":{"name":"From properties","place_formatted":"Anaheim, California","coordinates":{"latitude":33.8,"longitude":-117.9}}},
+        {"type":"Feature","geometry":{"coordinates":[1]},"properties":{"name":"Broken"}}
+      ]}""");
+      expect(places.length, 3);
       expect(places[0].name, 'Costco');
-      expect(places[0].address, '2655 El Camino Real, Tustin, California, United States');
+      expect(places[0].address, '2655 El Camino Real, Tustin, California 92782, United States');
       expect(places[0].lat, 33.7341);
       expect(places[0].lon, -117.8143);
-      expect(places[1].name, 'Somewhere Rd');
+      // an address's name isn't repeated in its address
+      expect(places[1].name, '12 Somewhere Rd');
+      expect(places[1].address, 'Irvine, California');
+      expect((places[2].lat, places[2].lon), (33.8, -117.9));
+      expect(places[2].address, 'Anaheim, California');
       expect(parseGeocoding('[]'), isEmpty);
     });
 
-    test('requests say RiView, which a key may be restricted to (and OPRivView, the old name)', () {
-      expect(mapTilerUserAgent, contains('RiView'));
-      expect(mapTilerUserAgent, contains('OPRivView'));
+    test('requests say RiView', () {
+      expect(mapboxUserAgent, contains('RiView'));
     });
 
-    test('tiles with the driver\'s key, dark or light', () {
-      expect(mapTileUrl('K1'), 'https://api.maptiler.com/maps/streets-v2-dark/256/{z}/{x}/{y}.png?key=K1');
-      expect(mapTileUrl('K1', light: true), 'https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=K1');
+    test('tiles with the driver\'s token, Navigation Night or Day', () {
+      expect(mapTileUrl('pk.a.b'), 'https://api.mapbox.com/styles/v1/mapbox/navigation-night-v1/tiles/256/{z}/{x}/{y}?access_token=pk.a.b');
+      expect(mapTileUrl('pk.a.b', light: true),
+          'https://api.mapbox.com/styles/v1/mapbox/navigation-day-v1/tiles/256/{z}/{x}/{y}?access_token=pk.a.b');
+      expect(mapAttribution, contains('© Mapbox'));
+      expect(mapAttribution, contains('OpenStreetMap'));
     });
 
-    test('a key is tried before it is saved', () async {
+    test('a token is checked with Mapbox before it is saved', () async {
       Uri? asked;
       Map<String, String>? headers;
-      http.Client answering(int status) => MockClient((r) async {
+      http.Client answering(int status, [String code = 'TokenValid']) => MockClient((r) async {
             asked = r.url;
             headers = r.headers;
-            return http.Response('{"features":[]}', status);
+            return http.Response('{"code":"$code","token":{"usage":"pk"}}', status);
           });
-      expect(await checkMapTilerKey(answering(200), '  abcDEF1234567890 '), isNull);
-      expect(asked!.queryParameters['key'], 'abcDEF1234567890');
+      const token = 'pk.eyJ1IjoiZ2VycnkifQ.abc-DEF_123';
+      expect(await checkMapboxToken(answering(200), '  $token '), isNull);
+      expect(asked!.path, '/tokens/v2');
+      expect(asked!.queryParameters['access_token'], token);
       expect(headers!['User-Agent'], contains('RiView'));
-      expect(await checkMapTilerKey(answering(403), 'abcDEF1234567890'), contains('refused the key (403)'));
-      expect(await checkMapTilerKey(answering(429), 'abcDEF1234567890'), contains('free limit'));
-      expect(await checkMapTilerKey(answering(200), ''), 'Enter a key');
-      expect(await checkMapTilerKey(answering(200), 'not a key!'), contains("doesn't look like"));
+      expect(await checkMapboxToken(answering(200, 'TokenRevoked'), token), contains('deleted'));
+      expect(await checkMapboxToken(answering(200, 'TokenExpired'), token), contains('expired'));
+      expect(await checkMapboxToken(answering(200, 'TokenInvalid'), token), contains('TokenInvalid'));
+      expect(await checkMapboxToken(answering(401), token), contains('refused the token (401)'));
+      expect(await checkMapboxToken(answering(429), token), contains('429'));
+      expect(await checkMapboxToken(answering(200), ''), 'Enter a token');
+      expect(await checkMapboxToken(answering(200), 'sk.eyJ1.abc'), contains('secret token'));
+      expect(await checkMapboxToken(answering(200), 'abcDEF1234567890'), contains("doesn't look like"));
+      expect(await checkMapboxToken(answering(200), 'pk.has space.x'), contains("doesn't look like"));
       final offline = MockClient((_) async => throw const SocketExceptionLike());
-      expect(await checkMapTilerKey(offline, 'abcDEF1234567890'), contains('Could not reach MapTiler'));
+      expect(await checkMapboxToken(offline, token), contains('Could not reach Mapbox'));
     });
 
     test('a refused search says why', () async {
-      final c = MockClient((_) async => http.Response('', 403));
-      expect(() => searchPlaces(c, 'abcDEF1234567890', 'costco'),
-          throwsA(isA<StateError>().having((e) => e.message, 'message', contains('refused the key'))));
+      final c = MockClient((_) async => http.Response('', 401));
+      expect(() => searchPlaces(c, 'pk.a.b', 'costco'),
+          throwsA(isA<StateError>().having((e) => e.message, 'message', contains('refused the token'))));
     });
   });
 
@@ -216,7 +235,7 @@ void main() {
     testWidgets('navigating: the turn banner, and the mini map where the steering readout was', (tester) async {
       _screen(tester, 1920, 1080);
       final st = _routing();
-      final settings = AppSettings()..mapTilerKey = 'testkey1234567890';
+      final settings = AppSettings()..mapboxToken = 'pk.test.token';
       await tester.pumpWidget(MaterialApp(home: AugmentedRoadView(uiState: st, settings: settings, mapTiles: false)));
       expect(find.byKey(const ValueKey('turnBanner')), findsOneWidget);
       expect(find.text('0.3 mi'), findsOneWidget);
@@ -227,7 +246,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('without a MapTiler key: the turn banner, but no mini map', (tester) async {
+    testWidgets('without a Mapbox token: the turn banner, but no mini map', (tester) async {
       _screen(tester, 1920, 1080);
       await tester.pumpWidget(MaterialApp(home: AugmentedRoadView(uiState: _routing(), settings: AppSettings(), mapTiles: false)));
       expect(find.byKey(const ValueKey('turnBanner')), findsOneWidget);
@@ -402,16 +421,16 @@ void main() {
       expect(sent, [(_costco.lat, _costco.lon)]);
     });
 
-    testWidgets('no MapTiler key: how to get one instead of the search, and a way to Settings', (tester) async {
+    testWidgets('no Mapbox token: how to get one instead of the search, and a way to Settings', (tester) async {
       var asked = 0;
       await show(tester, createMockUIState(), searchable: false, onAddKey: () => asked++);
       expect(find.byKey(const ValueKey('navNoKeyCard')), findsOneWidget);
       expect(find.byKey(const ValueKey('navSearchField')), findsNothing);
-      expect(find.text('Navigation needs a MapTiler key'), findsOneWidget);
+      expect(find.text('Navigation needs a Mapbox token'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('navAddKey')));
       expect(asked, 1);
       // with a key the search is back
-      await settings.setMapTilerKey('abcDEF1234567890');
+      await settings.setMapboxToken('pk.test.token');
       await show(tester, createMockUIState(), searchable: false);
       expect(find.byKey(const ValueKey('navNoKeyCard')), findsNothing);
       expect(find.byKey(const ValueKey('navSearchField')), findsOneWidget);
@@ -573,7 +592,7 @@ void main() {
         expect(find.byKey(const ValueKey('navChip_Shared Cafe')), findsNothing);
       });
 
-      testWidgets('works without a MapTiler key', (tester) async {
+      testWidgets('works without a Mapbox token', (tester) async {
         await show(tester, createMockUIState(), searchable: false, shared: 'https://maps.app.goo.gl/x', sharedId: 1);
         await tester.pump();
         await tester.pump();

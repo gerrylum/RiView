@@ -1,4 +1,4 @@
-// Navigate: search for a place (MapTiler), send it to the comma, which plans the route (navd).
+// Navigate: search for a place (Mapbox), send it to the comma, which plans the route (navd).
 // It fills the camera area like the Gallery; the menu and status bar stay.
 //
 //   search panel (left) over the map: field, Home / Work / recent chips, results with distance
@@ -10,7 +10,7 @@
 //   shared from Google Maps (Share › RiView, or a Maps link pasted into the search): the place
 //           is picked as if from the results, so it goes to the comma at once (Gerry 2026-11-06)
 //   not connected: a picked place waits and goes to the comma once it connects
-//   no MapTiler key: a card saying how to get one, in place of the search (the driver's own key,
+//   no Mapbox token: a card saying how to get one, in place of the search (the driver's own token,
 //           Settings > Navigation; the builds carry none)
 //
 // Sizes are in the redesign mockup's pixels (1920x1000), scaled by `unit`
@@ -22,7 +22,7 @@ import 'package:http/http.dart' as http;
 import 'package:opview/selfdrive/ui/navigate/nav_map.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
-import 'package:opview/services/nav/maptiler.dart';
+import 'package:opview/services/nav/mapbox.dart';
 import 'package:opview/services/nav/places.dart';
 import 'package:opview/services/nav/shared_place.dart';
 
@@ -52,13 +52,13 @@ class NavigateView extends StatefulWidget {
   /// back to the driving view
   final VoidCallback onClose;
 
-  /// replaceable in tests (MapTiler geocoding otherwise)
+  /// replaceable in tests (Mapbox search otherwise)
   final PlaceSearch? search;
 
-  /// load MapTiler tiles under the map (off in tests); needs the driver's key too
+  /// load Mapbox tiles under the map (off in tests); needs the driver's token too
   final bool tiles;
 
-  /// opens Settings > Navigation to add a MapTiler key
+  /// opens Settings > Navigation to add a Mapbox token
   final VoidCallback? onAddKey;
 
   /// a place shared from Google Maps, to open; [sharedId] counts shares, so the same place
@@ -67,7 +67,7 @@ class NavigateView extends StatefulWidget {
   final int sharedId;
   final VoidCallback? onSharedTaken;
 
-  /// replaceable in tests (Google's links and MapTiler otherwise)
+  /// replaceable in tests (Google's links and Mapbox otherwise)
   final SharedPlaceResolver? resolveShared;
 
   const NavigateView({
@@ -126,7 +126,7 @@ class _NavigateViewState extends State<NavigateView> {
 
   UIState get st => widget.uiState;
   double get u => widget.unit;
-  String? get _key => widget.settings.mapTilerKey;
+  String? get _key => widget.settings.mapboxToken;
 
   /// search works: the driver's key, or a search given by a test
   bool get _canSearch => _key != null || widget.search != null;
@@ -235,7 +235,7 @@ class _NavigateViewState extends State<NavigateView> {
     final s = widget.search;
     if (s != null) return s(q, lat, lon);
     final key = _key;
-    if (key == null) return Future.error(StateError('Add a MapTiler key in Settings › Navigation'));
+    if (key == null) return Future.error(StateError('Add a Mapbox token in Settings › Navigation'));
     return searchPlaces(_client ??= http.Client(), key, q, lat: lat, lon: lon);
   }
 
@@ -436,28 +436,28 @@ class _NavigateViewState extends State<NavigateView> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Icon(Icons.vpn_key_outlined, color: const Color(0xFFFFB020), size: 44 * u),
         SizedBox(height: 14 * u),
-        Text('Navigation needs a MapTiler key',
+        Text('Navigation needs a Mapbox token',
             style: TextStyle(color: Colors.white, fontSize: 32 * u, fontWeight: FontWeight.bold)),
         SizedBox(height: 12 * u),
-        Text('The map and place search come from MapTiler, with your own free key.',
+        Text('The map and place search come from Mapbox, with your own free token.',
             style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: 22 * u, height: 1.3)),
         SizedBox(height: 14 * u),
         for (final step in const [
-          '1.  Sign up free at maptiler.com',
-          '2.  Account › API keys: copy your key',
-          '3.  Settings › Navigation › MapTiler key: paste it',
+          '1.  Sign up free at mapbox.com',
+          '2.  Account › Tokens: copy the Default public token (pk.…)',
+          '3.  Settings › Navigation › Mapbox token: paste it',
         ])
           Padding(
             padding: EdgeInsets.only(bottom: 8 * u),
             child: Text(step, style: TextStyle(color: Colors.white, fontSize: 23 * u)),
           ),
         SizedBox(height: 6 * u),
-        Text('Leave the key unrestricted, or allow the User-Agent "RiView". '
+        Text('Use a public token (pk.), never a secret one (sk.). '
             'Routes the comma already has still show their turns while driving.',
             style: TextStyle(color: _grey, fontSize: 19 * u, height: 1.3)),
         if (widget.onAddKey != null) ...[
           SizedBox(height: 20 * u),
-          _bigButton('Add key in Settings', widget.onAddKey!, primary: true, key: 'navAddKey'),
+          _bigButton('Add token in Settings', widget.onAddKey!, primary: true, key: 'navAddKey'),
         ],
       ]),
     );

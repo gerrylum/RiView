@@ -56,7 +56,7 @@ jobs:
         run: echo "BUILD_NUMBER=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
 
       - name: Build APK
-        # no MapTiler key in the build: each driver enters their own (Settings > Navigation)
+        # no Mapbox token in the build: each driver enters their own (Settings > Navigation)
         run: |
           version="${GITHUB_REF_NAME#v}"
           flutter build apk --release --build-name "$version" --build-number "$BUILD_NUMBER" \

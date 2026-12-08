@@ -122,7 +122,7 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                 speedLimitDisplay: speedLimitDisplay,
                 hiddenSections: settings?.hiddenSections ?? const <DriveSection>{},
                 mapStyle: settings?.mapStyle ?? MapStyle.dark,
-                mapKey: settings?.mapTilerKey,
+                mapKey: settings?.mapboxToken,
                 mapTiles: widget.mapTiles,
                 destinationName: settings == null
                     ? ''

@@ -68,12 +68,14 @@ const _speedLimitKey = 'speed_limit_display';
 const _clockKey = 'clock_mode';
 const _keepScreenOnKey = 'keep_screen_on';
 const _mapStyleKey = 'map_style';
-const _mapTilerKeyKey = 'maptiler_key';
+const _mapboxTokenKey = 'mapbox_token';
+// the MapTiler key from before Mapbox (2026-12-08): dropped on load
+const _oldMapTilerKeyKey = 'maptiler_key';
 
-/// Navigate's map: MapTiler's dark or light street map
+/// Navigate's map: Mapbox's Navigation Night (dark) or Navigation Day (light) style
 enum MapStyle { dark, streets }
 
-String mapStyleLabel(MapStyle s) => switch (s) { MapStyle.dark => 'Dark', MapStyle.streets => 'Streets' };
+String mapStyleLabel(MapStyle s) => switch (s) { MapStyle.dark => 'Night', MapStyle.streets => 'Day' };
 const _detailsOpenKey = 'details_open';
 const _recordBufferKey = 'record_buffer_s';
 const _navHomeKey = 'nav_home';
@@ -112,9 +114,9 @@ class AppSettings extends ChangeNotifier {
 
   MapStyle mapStyle = MapStyle.dark;
 
-  /// the driver's own MapTiler key (Settings > Navigation); without one Navigate's map and search
-  /// are off. Builds carry no key of their own
-  String? mapTilerKey;
+  /// the driver's own Mapbox public token (Settings > Navigation); without one Navigate's map and
+  /// search are off. Builds carry no token of their own
+  String? mapboxToken;
   SpeedLimitDisplay speedLimitDisplay = SpeedLimitDisplay.auto;
   CameraMode cameraMode = CameraMode.auto;
 
@@ -163,8 +165,9 @@ class AppSettings extends ChangeNotifier {
     clockMode = clock == ClockMode.h24 ? ClockMode.h24 : ClockMode.h12;  // the settings offer these two
     keepScreenOn = prefs.getBool(_keepScreenOnKey) ?? true;
     mapStyle = _byName(MapStyle.values, prefs.getString(_mapStyleKey), MapStyle.dark);
-    final key = prefs.getString(_mapTilerKeyKey)?.trim();
-    mapTilerKey = key == null || key.isEmpty ? null : key;
+    final token = prefs.getString(_mapboxTokenKey)?.trim();
+    mapboxToken = token == null || token.isEmpty ? null : token;
+    if (prefs.containsKey(_oldMapTilerKeyKey)) await prefs.remove(_oldMapTilerKeyKey);
     cameraMode = _byName(CameraMode.values, prefs.getString(_cameraModeKey), CameraMode.auto);
     hiddenSections.clear();
     final savedHidden = prefs.getStringList(_hiddenSectionsKey);
@@ -220,18 +223,18 @@ class AppSettings extends ChangeNotifier {
     await prefs.setBool(_keepScreenOnKey, value);
   }
 
-  /// save the driver's MapTiler key (checked first, Settings > Navigation), or remove it with null
-  Future<void> setMapTilerKey(String? value) async {
+  /// save the driver's Mapbox token (checked first, Settings > Navigation), or remove it with null
+  Future<void> setMapboxToken(String? value) async {
     final v = value?.trim();
-    final key = v == null || v.isEmpty ? null : v;
-    if (key == mapTilerKey) return;
-    mapTilerKey = key;
+    final token = v == null || v.isEmpty ? null : v;
+    if (token == mapboxToken) return;
+    mapboxToken = token;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    if (key == null) {
-      await prefs.remove(_mapTilerKeyKey);
+    if (token == null) {
+      await prefs.remove(_mapboxTokenKey);
     } else {
-      await prefs.setString(_mapTilerKeyKey, key);
+      await prefs.setString(_mapboxTokenKey, token);
     }
   }
 

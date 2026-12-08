@@ -6,7 +6,7 @@
 // for the place; Google's page for it is then no help: without its JavaScript it is a generic page
 // whose map is centred on where Google thinks the viewer is (every share went to the same spot near
 // Gerry, 2026-11-06), so pages are never read for coordinates. The place is then looked up by
-// name with the driver's MapTiler key, near the truck, and the driver picks the match: a guess is
+// name with the driver's Mapbox token, near the truck, and the driver picks the match: a guess is
 // never sent to the comma by itself (a share of a post office once went to Alaska).
 //
 // The Android side (ShareActivity.kt) passes the shared text on; SharedPlaces holds it until the
@@ -15,7 +15,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:opview/services/nav/maptiler.dart';
+import 'package:opview/services/nav/mapbox.dart';
 import 'package:opview/services/nav/places.dart';
 
 /// the text of the latest share, waiting for the screen (AppShell) to take it; it may arrive while
@@ -176,14 +176,14 @@ class SharedResolution {
 /// a name lookup ignores places farther than this from the truck
 const sharedMatchRadiusMetres = 300000.0;
 
-/// for following Google's redirects, as a desktop browser; MapTiler requests keep RiView's own
+/// for following Google's redirects, as a desktop browser; Mapbox requests keep RiView's own
 const googleHeaders = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
   'Accept-Language': 'en',
 };
 
 /// the place in a share: from the link's coordinates (following a short link to Google's full
-/// one), else looked up by name near [lat], [lon] with MapTiler, as matches to pick. Throws a
+/// one), else looked up by name near [lat], [lon] with Mapbox, as matches to pick. Throws a
 /// StateError saying why not
 Future<SharedResolution> resolveSharedPlace(
   String text, {
@@ -220,7 +220,7 @@ Future<SharedResolution> resolveSharedPlace(
   ].reduce((a, b) => b.length > a.length ? b : a);
   if (query.isEmpty) throw StateError("That isn't a place from Google Maps");
   if (mapKey == null) {
-    throw StateError('Google Maps did not say where "$query" is. Add a MapTiler key in Settings › Navigation to look it up');
+    throw StateError('Google Maps did not say where "$query" is. Add a Mapbox token in Settings › Navigation to look it up');
   }
   var found = await searchPlaces(client, mapKey, query, lat: lat, lon: lon);
   if (lat != null && lon != null) {

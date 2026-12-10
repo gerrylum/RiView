@@ -8,7 +8,7 @@ const _channel = MethodChannel('org.dragonpilot.opview/wake_lock');
 Future<void> setKeepScreenOn(bool enabled) async {
   try {
     await _channel.invokeMethod('setKeepScreenOn', enabled);
-  } on PlatformException catch (_) {
-    // best-effort — don't crash if the channel isn't available
+  } catch (_) {
+    // best-effort — channel missing on web (MissingPluginException isn't a PlatformException)
   }
 }

@@ -3,6 +3,7 @@
 // ported from openpilot system/webrtc/webrtcd.py
 
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/data/models.dart';
 
@@ -91,7 +92,8 @@ Future<Map<String, dynamic>> _post(String host, String offerSdp, String camera, 
     bridgeServicesOut: services,
   );
 
-  final url = Uri.parse('http://$host:5001/stream');
+  // web: same-origin /stream, proxied to webrtcd by scripts/serve_web.py (browsers block cross-origin LAN calls)
+  final url = kIsWeb ? Uri.base.resolve('/stream') : Uri.parse('http://$host:5001/stream');
   final response = await http.post(
     url,
     headers: {'Content-Type': 'application/json'},

@@ -22,6 +22,11 @@ class MdnsDiscovery implements Discovery {
   @override
   Future<void> start() async {
     await stop(); // clean up any previous discovery
+    if (kIsWeb) {
+      // no mDNS in browsers: the page is served from the device itself
+      _devicesController.add(DiscoveredDevice(host: Uri.base.host, displayName: Uri.base.host));
+      return;
+    }
     try {
       _discovery = BonsoirDiscovery(type: _serviceType);
       await _discovery!.initialize();

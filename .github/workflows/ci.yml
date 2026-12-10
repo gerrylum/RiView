@@ -81,6 +81,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # pinned like the other jobs (see the test job)
+          flutter-version: 3.47.6
           cache: true
 
       - run: flutter pub get

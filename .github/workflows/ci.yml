@@ -71,3 +71,25 @@ jobs:
       - run: flutter pub get
 
       - run: flutter build ios --release --no-codesign
+
+  build-web:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - run: flutter build web --release --no-web-resources-cdn
+
+      - run: mkdir -p opview-web && cp -R build/web opview-web/web && cp scripts/serve_web.py opview-web/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opview-web
+          path: opview-web

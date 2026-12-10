@@ -55,9 +55,11 @@ except OSError:
 │   ├── logo.svg                           # the icon as a vector (scripts/make_logo.py)
 │   └── logo.png                           # Source icon (generates all app icons)
 ├── scripts/
-│   ├── build.sh                           # Build script (Android/iOS)
+│   ├── build.sh                           # Build script (Android/iOS/web)
+│   ├── serve_web.py                       # On-device server for the web build + /stream proxy
 │   ├── release.sh                         # Bump version, tag, push (CI publishes)
 │   └── generate_icons.py                  # Icon generator from logo.png
+├── web/                                   # PWA shell (index.html, manifest, icons)
 ├── lib/
 │   ├── main.dart                          # Entry point, landscape lock, immersive
 │   ├── app.dart                           # MaterialApp shell, lifecycle (pause/resume)
@@ -101,10 +103,12 @@ Requires Flutter 3.x.
 # Quick build
 scripts/build.sh           # Android (default)
 scripts/build.sh ios       # iOS (requires macOS + Xcode)
+scripts/build.sh web       # Web / PWA → out/opview-web
 
 # Or manually
 flutter build apk --release
 flutter build ios --release
+flutter build web --release --no-web-resources-cdn
 ```
 
 ## Release
@@ -123,7 +127,19 @@ This bumps `pubspec.yaml`, commits, tags, and pushes. GitHub Actions CI then bui
 - **Android phones/tablets** — works out of the box
 - **Android headunits** — works, `minSdk 21` covers most aftermarket units
 - **iOS** — not yet test built, Bonjour entitlements pre-configured in Info.plist
+- **iPhone (PWA)** — see below
 - **Android Auto / Apple CarPlay** — not supported. Both platforms restrict apps to navigation, media, messaging, or EV charging categories and enforce template-based UIs with no custom rendering surfaces
+
+### iPhone (PWA)
+
+Browsers can't do mDNS or call webrtcd on another origin, so the web build is served from the comma device itself, with `/stream` proxied to webrtcd.
+
+1. `scripts/build.sh web` (or download the `opview-web` artifact from CI)
+2. Copy `out/opview-web` to the device, e.g. `scp -r out/opview-web comma@<device-ip>:/data/`
+3. Each drive, over SSH (e.g. Termius on the iPhone): `nohup python3 /data/opview-web/serve_web.py --port 5050 > /tmp/serve_web.log 2>&1 &` (standard library only; stops when the device powers off)
+4. On the iPhone (same network, e.g. its Personal Hotspot), open `http://<device-name>.local:5050` in Safari → Share → **Add to Home Screen**. The `.local` name works on any network; the IP works too.
+
+The device must run webrtcd onroad (see Usage; some forks have an "opview streaming" toggle under Developer settings). Limits vs. the native apps: the address is entered once in Safari instead of discovered; recording, the Gallery and the in-app updater need the native app; keep-screen-on is unavailable (browsers only allow it over HTTPS), so set Auto-Lock to Never while driving.
 
 ## Branches
 

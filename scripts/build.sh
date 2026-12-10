@@ -6,6 +6,7 @@
 #   ./scripts/build.sh                  # default: icons + check + android
 #   ./scripts/build.sh android          # icons + check + android APK
 #   ./scripts/build.sh ios              # icons + check + ios
+#   ./scripts/build.sh web              # icons + check + web (PWA) bundle
 #   ./scripts/build.sh icons            # regenerate app icons only
 #   ./scripts/build.sh check            # analyze + test only
 #   ./scripts/build.sh clean            # flutter clean + remove outputs
@@ -104,6 +105,24 @@ do_ios() {
   echo "    Then: Product → Archive"
 }
 
+do_web() {
+  preflight web
+
+  do_icons
+  do_check
+
+  log "Building web release..."
+  # bundle CanvasKit locally: the device's network may have no internet
+  flutter build web --release --no-web-resources-cdn
+
+  mkdir -p "$OUT/opview-web"
+  cp -R build/web/. "$OUT/opview-web/web"
+  cp scripts/serve_web.py "$OUT/opview-web/"
+
+  echo ""
+  log "Build complete: $OUT/opview-web (copy to the device, run serve_web.py)"
+}
+
 do_clean() {
   log "Cleaning..."
   flutter clean
@@ -118,11 +137,12 @@ cmd="${1:-android}"
 case "$cmd" in
   android) do_android ;;
   ios)     do_ios     ;;
+  web)     do_web     ;;
   icons)   do_icons   ;;
   check)   do_check   ;;
   clean)   do_clean   ;;
   *)
-    echo "Usage: ./scripts/build.sh [android|ios|icons|check|clean]"
+    echo "Usage: ./scripts/build.sh [android|ios|web|icons|check|clean]"
     exit 1
     ;;
 esac

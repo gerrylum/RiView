@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Android + iOS app icons from assets/logo.png (and logo_foreground.png); scripts/make_logo.py draws both"""
+"""Generate Android + iOS + web app icons from assets/logo.png (and logo_foreground.png); scripts/make_logo.py draws both"""
 
 import os
 import sys
@@ -104,3 +104,22 @@ for filename, size in ios_icons:
         resized.save(os.path.join(ios_path, filename))
 
 print("iOS icons generated")
+
+# web (PWA) icons: logo.png is full-bleed on a dark background and its ring sits
+# inside the maskable safe zone, so no padding is needed
+web_src = Image.open(SRC).convert("RGB")
+web_path = os.path.join(ROOT, "web", "icons")
+os.makedirs(web_path, exist_ok=True)
+
+for filename, size in [
+    ("Icon-192.png", 192),
+    ("Icon-512.png", 512),
+    ("Icon-maskable-192.png", 192),
+    ("Icon-maskable-512.png", 512),
+    ("apple-touch-icon.png", 180),
+]:
+    web_src.resize((size, size), Image.LANCZOS).save(os.path.join(web_path, filename))
+
+web_src.resize((32, 32), Image.LANCZOS).save(os.path.join(ROOT, "web", "favicon.png"))
+
+print("Web icons generated")

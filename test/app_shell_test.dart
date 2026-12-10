@@ -101,6 +101,61 @@ void main() {
       }
     });
 
+    testWidgets('Road: lit on the driving view, and takes any page back to it', (tester) async {
+      _screen(tester, 1920, 1000);
+      final settings = AppSettings();
+      await tester.pumpWidget(MaterialApp(
+        home: AppShell(
+          uiState: _withDevice(),
+          settings: settings,
+          sendNavDestination: (_) async => true,
+          mapTiles: false,
+          placeSearch: (q, lat, lon) async => [],
+        ),
+      ));
+      MenuRail rail() => tester.widget<MenuRail>(find.byType(MenuRail));
+      expect(find.byKey(const ValueKey('roadIcon')), findsOneWidget);
+      expect(rail().roadView, isTrue);
+      expect(rail().active, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('menu_navigate')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('navigateView')), findsOneWidget);
+      expect(rail().roadView, isFalse);
+      expect(rail().active, MenuItem.navigate);
+
+      await tester.tap(find.byKey(const ValueKey('menu_road')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('navigateView')), findsNothing);
+      expect(rail().roadView, isTrue);
+      expect(rail().active, isNull);
+
+      // Details is the driving view too: Road stays lit with it, and comes back to it
+      await tester.tap(find.byKey(const ValueKey('menu_details')));
+      await tester.pump();
+      expect(rail().active, MenuItem.details);
+      expect(rail().roadView, isTrue);
+      await tester.tap(find.byKey(const ValueKey('menu_navigate')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('menu_road')));
+      await tester.pump();
+      expect(settings.detailsOpen, isTrue);
+      expect(rail().active, MenuItem.details);
+      expect(rail().roadView, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the menu fits the short head unit screens without scrolling', (tester) async {
+      for (final (w, h) in const [(1208.0, 440.0), (944.0, 555.0), (1920.0, 720.0)]) {
+        _screen(tester, w, h);
+        await tester.pumpWidget(_shell(_withDevice(), AppSettings()));
+        final gallery = tester.getRect(find.byKey(const ValueKey('menu_gallery')));
+        final exit = tester.getRect(find.byKey(const ValueKey('menu_exit')));
+        expect(gallery.bottom, lessThanOrEqualTo(exit.top + 0.5), reason: '${w}x$h');
+        expect(tester.takeException(), isNull, reason: '${w}x$h');
+      }
+    });
+
     testWidgets('the status bar has the clock and the comma\'s figures', (tester) async {
       _screen(tester, 1920, 1000);
       await tester.pumpWidget(_shell(_withDevice(), AppSettings()));

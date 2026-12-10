@@ -288,6 +288,7 @@ class _AppShellState extends State<AppShell> {
               MenuRail(
                   unit: unit,
                   active: active,
+                  roadView: _page == null,
                   record: recordBadge(r),
                   onSelect: (item) => _onMenu(context, item)),
               Expanded(
@@ -359,6 +360,9 @@ class _AppShellState extends State<AppShell> {
 
   void _onMenu(BuildContext context, MenuItem item) {
     switch (item) {
+      case MenuItem.road:
+        // back to the driving view, as it was (plain or Details)
+        _show(null);
       case MenuItem.settings:
         if (_page == ShellPage.settings) {
           _show(null);

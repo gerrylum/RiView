@@ -1,7 +1,9 @@
-// menu column down the left of the screen: the OPR logo, then Navigate, Details,
-// Record, Settings and Gallery, with Exit at the bottom
+// menu column down the left of the screen: the logo, then Road (the driving view), Navigate,
+// Details, Record, Settings and Gallery, with Exit at the bottom
 //
 // sizes are in the redesign mockup's pixels (a 1920x1000 screen), scaled by `unit`
+
+import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 
@@ -45,10 +47,12 @@ class SavedBadge extends RecordBadge {
 }
 
 /// the menu's entries, top to bottom
-enum MenuItem { navigate, details, record, settings, gallery, exit }
+enum MenuItem { road, navigate, details, record, settings, gallery, exit }
 
 String menuItemLabel(MenuItem item) {
   switch (item) {
+    case MenuItem.road:
+      return 'Road';
     case MenuItem.navigate:
       return 'Navigate';
     case MenuItem.details:
@@ -64,8 +68,11 @@ String menuItemLabel(MenuItem item) {
   }
 }
 
+/// the entry's icon; Road's is drawn instead (RoadIcon), this is only its stand-in
 IconData menuItemIcon(MenuItem item) {
   switch (item) {
+    case MenuItem.road:
+      return Icons.straight;
     case MenuItem.navigate:
       return Icons.navigation_outlined;
     case MenuItem.details:
@@ -81,18 +88,58 @@ IconData menuItemIcon(MenuItem item) {
   }
 }
 
+/// Road's icon: a road running away into the distance, its edges closing in and a dashed
+/// line up the middle
+class RoadIcon extends StatelessWidget {
+  final Color color;
+  final double size;
+  const RoadIcon({super.key, required this.color, required this.size});
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox.square(key: const ValueKey('roadIcon'), dimension: size, child: CustomPaint(painter: RoadIconPainter(color)));
+}
+
+class RoadIconPainter extends CustomPainter {
+  final Color color;
+  const RoadIconPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = max(1.5, w * 0.075);
+    // the edges: wide at the bottom, narrow at the top
+    canvas.drawLine(Offset(w * 0.12, h * 0.94), Offset(w * 0.38, h * 0.06), line);
+    canvas.drawLine(Offset(w * 0.88, h * 0.94), Offset(w * 0.62, h * 0.06), line);
+    // the centre dashes, shorter and thinner further away
+    for (final (y0, y1, k) in const [(0.66, 0.90, 1.0), (0.36, 0.54, 0.85), (0.10, 0.24, 0.7)]) {
+      canvas.drawLine(Offset(w * 0.5, h * y0), Offset(w * 0.5, h * y1), line..strokeWidth = max(1.2, w * 0.075 * k));
+    }
+  }
+
+  @override
+  bool shouldRepaint(RoadIconPainter old) => old.color != color;
+}
+
 class MenuRail extends StatelessWidget {
   final double unit;
 
-  /// the screen showing now, highlighted; null on the plain driving view
+  /// the page showing now (or Details), highlighted; null on the plain driving view
   final MenuItem? active;
+
+  /// the driving view is showing (plain or Details): Road is highlighted too
+  final bool roadView;
 
   /// what Record shows under its name; it turns red while a clip runs
   final RecordBadge? record;
 
   final void Function(MenuItem item) onSelect;
 
-  const MenuRail({super.key, required this.unit, this.active, this.record, required this.onSelect});
+  const MenuRail({super.key, required this.unit, this.active, this.roadView = false, this.record, required this.onSelect});
 
   @override
   Widget build(BuildContext context) {
@@ -120,6 +167,7 @@ class MenuRail extends StatelessWidget {
               child: Column(
                 children: [
                   for (final item in const [
+                    MenuItem.road,
                     MenuItem.navigate,
                     MenuItem.details,
                     MenuItem.record,
@@ -140,10 +188,11 @@ class MenuRail extends StatelessWidget {
   Widget _item(MenuItem item) {
     final badge = item == MenuItem.record ? record : null;
     final color = badge is RecordingBadge ? _recordColor : (item == MenuItem.exit ? _exitColor : _itemColor);
+    final on = item == active || (item == MenuItem.road && roadView);
     return Padding(
-      padding: EdgeInsets.only(bottom: 6 * unit),
+      padding: EdgeInsets.only(bottom: 4 * unit),
       child: Material(
-        color: item == active ? _activeBackground : Colors.transparent,
+        color: on ? _activeBackground : Colors.transparent,
         borderRadius: BorderRadius.circular(22 * unit),
         child: InkWell(
           key: ValueKey('menu_${item.name}'),
@@ -152,12 +201,15 @@ class MenuRail extends StatelessWidget {
           child: SizedBox(
             width: (menuRailWidth - 24) * unit,
             child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 12 * unit),
+              padding: EdgeInsets.symmetric(vertical: 9 * unit),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(menuItemIcon(item), color: color, size: 50 * unit),
-                  SizedBox(height: 8 * unit),
+                  if (item == MenuItem.road)
+                    RoadIcon(color: color, size: 46 * unit)
+                  else
+                    Icon(menuItemIcon(item), color: color, size: 46 * unit),
+                  SizedBox(height: 6 * unit),
                   Text(
                     menuItemLabel(item),
                     style: TextStyle(color: color, fontSize: 20 * unit, fontWeight: FontWeight.w600, height: 1.0),

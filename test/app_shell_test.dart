@@ -104,13 +104,18 @@ void main() {
     testWidgets('Road: lit on the driving view, and takes any page back to it', (tester) async {
       _screen(tester, 1920, 1000);
       final settings = AppSettings();
+      final state = _withDevice();
+      // the app rebuilds the shell when the settings change (Details is one), as _shell does
       await tester.pumpWidget(MaterialApp(
-        home: AppShell(
-          uiState: _withDevice(),
-          settings: settings,
-          sendNavDestination: (_) async => true,
-          mapTiles: false,
-          placeSearch: (q, lat, lon) async => [],
+        home: ListenableBuilder(
+          listenable: settings,
+          builder: (context, _) => AppShell(
+            uiState: state,
+            settings: settings,
+            sendNavDestination: (_) async => true,
+            mapTiles: false,
+            placeSearch: (q, lat, lon) async => [],
+          ),
         ),
       ));
       MenuRail rail() => tester.widget<MenuRail>(find.byType(MenuRail));

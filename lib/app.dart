@@ -11,6 +11,7 @@ import 'package:opview/services/nav/shared_place.dart';
 import 'package:opview/services/recorder/recorder.dart';
 import 'package:opview/services/recorder/recorder_platform.dart';
 import 'package:opview/services/system_service.dart';
+import 'package:opview/services/web_insets.dart';
 
 class OpviewApp extends StatefulWidget {
   const OpviewApp({super.key});
@@ -112,6 +113,15 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     return MaterialApp(
       title: 'RiView',
       debugShowCheckedModeBanner: false,
+      // web: the safe area as the page measures it (Flutter reports none there, web/index.html)
+      builder: (context, child) => ListenableBuilder(
+        listenable: webSafeAreaChanged,
+        builder: (context, _) {
+          final inset = webSafeArea();
+          if (inset == null) return child!;
+          return MediaQuery(data: MediaQuery.of(context).copyWith(padding: inset, viewPadding: inset), child: child!);
+        },
+      ),
       theme: ThemeData.dark(useMaterial3: true).copyWith(
         scaffoldBackgroundColor: Colors.black,
       ),

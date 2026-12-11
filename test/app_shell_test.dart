@@ -2,9 +2,11 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:opview/selfdrive/ui/navigate/nav_map.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/selfdrive/ui/onroad/clock_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart';
+import 'package:opview/selfdrive/ui/settings/settings_page.dart';
 import 'package:opview/selfdrive/ui/shell/app_shell.dart';
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart';
 import 'package:opview/selfdrive/ui/shell/status_bar.dart';
@@ -51,6 +53,16 @@ void main() {
     expect(shellUnit(const Size(1920, 1000)), 1.0);
     expect(shellUnit(const Size(1920, 1080)), 1.0);  // limited by width
     expect(shellUnit(const Size(1280, 480)), closeTo(0.48, 1e-9));  // limited by height
+    expect(shellUnit(const Size(320, 800)), closeTo(0.5, 1e-9));  // upright: by the width
+  });
+
+  test('phones turn and have no Exit; head units, the EVPlay and tablets do not', () {
+    for (final s in const [Size(393, 852), Size(852, 393), Size(430, 932), Size(412, 915)]) {
+      expect(isPhoneScreen(s), isTrue, reason: '$s');
+    }
+    for (final s in const [Size(944, 555), Size(1024, 600), Size(1280, 480), Size(1920, 720), Size(1024, 768)]) {
+      expect(isPhoneScreen(s), isFalse, reason: '$s');
+    }
   });
 
   test('recording time', () {
@@ -498,6 +510,281 @@ void main() {
         await tester.pumpWidget(_shell(_withDevice(), AppSettings()));
         expect(tester.takeException(), isNull, reason: '${w}x$h');
       }
+    });
+
+    group('phone', () {
+      testWidgets('upright: header, camera, the figures as a grid, the Details row, the menu along the bottom; one 16 pt margin', (tester) async {
+        _screen(tester, 393, 852);
+        await tester.pumpWidget(_shell(_withDevice()..isConnected = true, AppSettings()));
+        final header = tester.getRect(find.byKey(const ValueKey('phoneHeader')));
+        final camera = tester.getRect(find.byType(AugmentedRoadView));
+        final grid = tester.getRect(find.byKey(const ValueKey('statusBar')));
+        final details = tester.getRect(find.byKey(const ValueKey('statusDetails')));
+        final rail = tester.getRect(find.byKey(const ValueKey('menuRail')));
+        expect(header.top, 0);
+        expect(find.byKey(const ValueKey('headerLogo')), findsOneWidget);
+        expect(find.text('Connected'), findsOneWidget);
+        expect(tester.getRect(find.byKey(const ValueKey('headerLogo'))).left, 16);
+        for (final r in [camera, grid, details]) {
+          expect(r.left, 16);
+          expect(r.right, 393 - 16);
+        }
+        expect(camera.top, greaterThan(header.bottom));
+        expect(grid.top, greaterThan(camera.bottom));
+        expect(details.top, greaterThan(grid.bottom));
+        expect(details.height, greaterThanOrEqualTo(44));
+        expect(find.byKey(const ValueKey('detailsView')), findsNothing);
+        expect(rail.bottom, closeTo(852, 0.5));
+        expect(rail.width, 393);
+        expect(find.byKey(const ValueKey('menu_exit')), findsNothing);
+        // every tab at least 44 points each way
+        expect(find.byKey(const ValueKey('menu_details')), findsNothing);  // the Details row instead
+        for (final i in MenuItem.values.where((i) => i != MenuItem.exit && i != MenuItem.details)) {
+          final tab = tester.getRect(find.byKey(ValueKey('menu_${i.name}')));
+          expect(tab.width, greaterThanOrEqualTo(44), reason: i.name);
+          expect(tab.height, greaterThanOrEqualTo(44), reason: i.name);
+        }
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('upright, Details opens the condensed cards under its row; nothing above them moves', (tester) async {
+        _screen(tester, 430, 932);
+        final settings = AppSettings();
+        await tester.pumpWidget(_shell(_withDevice()..isConnected = true, settings));
+        final camera = tester.getRect(find.byType(AugmentedRoadView));
+        final grid = tester.getRect(find.byKey(const ValueKey('statusBar')));
+        final button = tester.getRect(find.byKey(const ValueKey('statusDetails')));
+        await tester.tap(find.byKey(const ValueKey('statusDetails')));
+        await tester.pumpAndSettle();
+        expect(settings.detailsOpen, isTrue);
+        final cards = tester.getRect(find.byKey(const ValueKey('detailsView')));
+        expect(cards.top, greaterThan(button.bottom));
+        expect(tester.getRect(find.byType(AugmentedRoadView)), camera);
+        expect(tester.getRect(find.byKey(const ValueKey('statusBar'))), grid);
+        expect(tester.getRect(find.byKey(const ValueKey('statusDetails'))), button);
+        // all four cards, above the menu without scrolling, on a standard iPhone
+        final rail = tester.getRect(find.byKey(const ValueKey('menuRail')));
+        for (final t in ['STEERING', 'SPEED', 'LEAD', 'DRIVER']) {
+          final card = tester.getRect(find.byKey(ValueKey('detailsCard_$t')));
+          expect(card.bottom, lessThanOrEqualTo(rail.top), reason: t);
+        }
+        await tester.tap(find.byKey(const ValueKey('statusDetails')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('detailsView')), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('upright Navigate: the search above the map, on the 16 pt margin; places wrap; 44 pt targets', (tester) async {
+        _screen(tester, 393, 852);
+        final settings = AppSettings();
+        await settings.setNavHome(const Place(name: 'Home base', address: '1 Main St', lat: 33.7, lon: -117.8));
+        await tester.pumpWidget(MaterialApp(
+          home: AppShell(
+            uiState: _withDevice()..isConnected = true,
+            settings: settings,
+            mapTiles: false,
+            sendNavDestination: (_) async => true,
+            placeSearch: (q, lat, lon) async => const [Place(name: 'Found', address: '2 Main St', lat: 33.71, lon: -117.81)],
+          ),
+        ));
+        await tester.tap(find.byKey(const ValueKey('menu_navigate')));
+        await tester.pumpAndSettle();
+        final map = tester.getRect(find.byType(NavMap));
+        final panel = tester.getRect(find.byKey(const ValueKey('navSearchPanel')));
+        expect(map.left, 16);
+        expect(panel.left, 16);
+        expect(panel.right, 393 - 16);
+        expect(map.top, greaterThan(panel.bottom));
+        // the map takes the rest of the page
+        expect(map.bottom, closeTo(tester.getRect(find.byKey(const ValueKey('menuRail'))).top - 16, 0.5));
+        // results drop over the top of the map
+        expect(find.byKey(const ValueKey('navResultsDrop')), findsNothing);
+        await tester.enterText(find.byKey(const ValueKey('navSearchField')), 'found');
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        final drop = tester.getRect(find.byKey(const ValueKey('navResultsDrop')));
+        expect(drop.top, map.top);
+        expect(find.byKey(const ValueKey('navResult_Found')), findsOneWidget);
+        expect(find.byType(Wrap), findsWidgets);
+        final chip = tester.getRect(find.byKey(const ValueKey('navChip_Home base')));
+        expect(chip.height, greaterThanOrEqualTo(44));
+        final recentre = tester.getRect(find.byKey(const ValueKey('navRecentre')));
+        expect(recentre.height, greaterThanOrEqualTo(44));
+        await tester.tap(find.byKey(const ValueKey('navChip_Home base')));
+        await tester.pumpAndSettle();
+        final card = tester.getRect(find.byKey(const ValueKey('navRouteCard')));
+        expect(card.left, 16);
+        expect(card.right, 393 - 16);
+        expect(tester.getRect(find.byKey(const ValueKey('navStart'))).height, greaterThanOrEqualTo(44));
+        expect(tester.getRect(find.byType(NavMap)).bottom, lessThan(card.top));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('upright Navigate without a Mapbox token: the whole page asks for one, its button at the bottom', (tester) async {
+        _screen(tester, 393, 852);
+        await tester.pumpWidget(MaterialApp(
+          home: AppShell(uiState: _withDevice()..isConnected = true, settings: AppSettings(), mapTiles: false, sendNavDestination: (_) async => true),
+        ));
+        await tester.tap(find.byKey(const ValueKey('menu_navigate')));
+        await tester.pumpAndSettle();
+        final card = tester.getRect(find.byKey(const ValueKey('navNoKeyCard')));
+        final rail = tester.getRect(find.byKey(const ValueKey('menuRail')));
+        expect(card.left, 16);
+        expect(card.right, 393 - 16);
+        expect(card.bottom, closeTo(rail.top - 16, 0.5));
+        expect(find.byType(NavMap), findsNothing);
+        final button = tester.getRect(find.byKey(const ValueKey('navAddKey')));
+        expect(button.bottom, greaterThan(card.bottom - 60));
+        await tester.tap(find.byKey(const ValueKey('navAddKey')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('settingsPage')), findsOneWidget);
+      });
+
+      testWidgets('upright with the status hidden, Details is still a button under the camera', (tester) async {
+        _screen(tester, 393, 852);
+        final settings = AppSettings();
+        await settings.setShows(DriveSection.statusBar, false);
+        await tester.pumpWidget(_shell(_withDevice()..isConnected = true, settings));
+        await tester.tap(find.byKey(const ValueKey('statusDetails')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('detailsView')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('sideways, Details is a switch first on the left of the status bar', (tester) async {
+        _screen(tester, 852, 393);
+        final settings = AppSettings();
+        await tester.pumpWidget(_shell(_withDevice()..isConnected = true, settings));
+        final toggle = tester.getRect(find.byKey(const ValueKey('statusDetails')));
+        final bar = tester.getRect(find.byKey(const ValueKey('statusBar')));
+        expect(toggle.height, greaterThanOrEqualTo(44));
+        expect(toggle.left - bar.left, lessThan(40));
+        await tester.tap(find.byKey(const ValueKey('statusDetails')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('detailsView')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('statusDetails')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('detailsView')), findsNothing);
+      });
+
+      testWidgets('sideways, the status bar is under Road and Navigate only, and Details always comes back', (tester) async {
+        _screen(tester, 852, 393);
+        final settings = AppSettings();
+        await tester.pumpWidget(MaterialApp(
+          home: ListenableBuilder(
+            listenable: settings,
+            builder: (context, _) => AppShell(
+              uiState: _withDevice()..isConnected = true,
+              settings: settings,
+              sendNavDestination: (_) async => true,
+              mapTiles: false,
+              placeSearch: (q, lat, lon) async => [],
+            ),
+          ),
+        ));
+        // (Gallery needs a recorder, which this shell has not; it takes the same path)
+        await tester.tap(find.byKey(const ValueKey('menu_settings')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('settingsPage')), findsOneWidget);
+        expect(find.byKey(const ValueKey('statusBar')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('menu_road')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('statusDetails')), findsOneWidget);
+        // from Navigate, Details goes back to Road with the cards open
+        await tester.tap(find.byKey(const ValueKey('menu_navigate')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('navigateView')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('statusDetails')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('detailsView')), findsOneWidget);
+        expect(find.byKey(const ValueKey('statusDetails')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('upright pages get the whole height between the header and the menu', (tester) async {
+        _screen(tester, 393, 852);
+        await tester.pumpWidget(_shell(_withDevice(), AppSettings()));
+        await tester.tap(find.byKey(const ValueKey('menu_settings')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('statusBar')), findsNothing);
+        expect(tester.getRect(find.byKey(const ValueKey('settingsPage'))).bottom,
+            closeTo(tester.getRect(find.byKey(const ValueKey('menuRail'))).top, 0.5));
+      });
+
+      testWidgets('sideways: the menu column without Exit', (tester) async {
+        _screen(tester, 852, 393);
+        await tester.pumpWidget(_shell(_withDevice(), AppSettings()));
+        expect(tester.getRect(find.byKey(const ValueKey('menuRail'))).left, 0);
+        expect(find.byKey(const ValueKey('menu_exit')), findsNothing);
+        expect(find.byKey(const ValueKey('menuLogo')), findsOneWidget);
+        for (final i in MenuItem.values.where((i) => i != MenuItem.exit && i != MenuItem.details)) {
+          final tab = tester.getRect(find.byKey(ValueKey('menu_${i.name}')));
+          expect(tab.height, greaterThanOrEqualTo(44), reason: i.name);
+          expect(tab.bottom, lessThanOrEqualTo(393), reason: i.name);  // no scrolling to reach it
+        }
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('every page lays out either way up', (tester) async {
+        for (final (w, h) in const [(393.0, 852.0), (852.0, 393.0)]) {
+          _screen(tester, w, h);
+          final settings = AppSettings()..recordExplained = true;
+          final st = _withDevice()..isConnected = true;
+          final recorder = Recorder(platform: FakeRecorderPlatform(dir: null), settings: settings, uiState: st);
+          await tester.pumpWidget(_shell(st, settings, recorder: recorder));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('statusDetails')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('detailsView')), findsOneWidget, reason: '${w}x$h');
+          expect(tester.takeException(), isNull, reason: 'details ${w}x$h');
+          for (final item in [MenuItem.gallery, MenuItem.settings]) {
+            await tester.tap(find.byKey(ValueKey('menu_${item.name}')));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: '${item.name} ${w}x$h');
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('upright Settings: the list, then one page with a way back', (tester) async {
+        _screen(tester, 393, 852);
+        await tester.pumpWidget(_shell(_withDevice(), AppSettings()));
+        await tester.tap(find.byKey(const ValueKey('menu_settings')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('settingsCat_display')), findsOneWidget);
+        expect(find.byKey(const ValueKey('settingsBack')), findsNothing);
+        // iOS grouped rows: on the 16 pt margin, 52 pt tall, each with a chevron
+        for (final c in SettingsCategory.values) {
+          final row = tester.getRect(find.byKey(ValueKey('settingsCat_${c.name}')));
+          expect(row.left, 16, reason: c.name);
+          expect(row.right, 393 - 16, reason: c.name);
+          expect(row.height, greaterThanOrEqualTo(51.9), reason: c.name);
+        }
+        expect(find.byIcon(Icons.chevron_right), findsNWidgets(SettingsCategory.values.length));
+        await tester.tap(find.byKey(const ValueKey('settingsCat_display')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('settingsCat_display')), findsNothing);
+        expect(tester.getRect(find.byKey(const ValueKey('settingsBack'))).height, greaterThanOrEqualTo(44));
+        expect(tester.getRect(find.byKey(const ValueKey('settingsDone'))).height, greaterThanOrEqualTo(44));
+        await tester.tap(find.byKey(const ValueKey('settingsBack')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('settingsCat_display')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a tap on the driving view shows the camera alone; another brings the menu back', (tester) async {
+        _screen(tester, 852, 393);
+        await tester.pumpWidget(_shell(_withDevice()..isConnected = true, AppSettings()));
+        await tester.tap(find.byKey(const ValueKey('roadArea')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('menuRail')), findsNothing);
+        expect(find.byKey(const ValueKey('statusBar')), findsNothing);
+        expect(tester.getRect(find.byType(AugmentedRoadView)).width, 852);
+        await tester.tap(find.byKey(const ValueKey('roadArea')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('menuRail')), findsOneWidget);
+        expect(find.byKey(const ValueKey('statusBar')), findsOneWidget);
+      });
     });
 
     testWidgets('connecting: the camera view says so, the menu and status bar stay', (tester) async {

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_player.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
 import 'package:opview/selfdrive/ui/gallery/export_ui.dart';
+import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/services/recorder/clip_store.dart';
 import 'package:opview/services/recorder/recorder.dart';
@@ -36,7 +37,8 @@ String formatClipDate(DateTime t, DateTime now) {
 }
 
 /// a grey rounded button, as in the mockups
-Widget galleryButton(double u, String text, VoidCallback onTap, {Key? key, Color? color, bool danger = false, Color? fill}) {
+/// [tall]: at least 44 pt, for a finger (a phone)
+Widget galleryButton(double u, String text, VoidCallback onTap, {Key? key, Color? color, bool danger = false, Color? fill, bool tall = false}) {
   return Material(
     color: fill ?? (danger ? const Color(0xFFC92231) : const Color(0xFF2E3034)),
     borderRadius: BorderRadius.circular(12 * u),
@@ -44,9 +46,14 @@ Widget galleryButton(double u, String text, VoidCallback onTap, {Key? key, Color
       key: key,
       onTap: onTap,
       borderRadius: BorderRadius.circular(12 * u),
-      child: Padding(
+      child: Container(
+        constraints: BoxConstraints(minHeight: tall ? 44 : 0),
         padding: EdgeInsets.symmetric(horizontal: 22 * u, vertical: 11 * u),
-        child: Text(text, style: TextStyle(color: color ?? Colors.white, fontSize: 22 * u, fontWeight: FontWeight.bold, height: 1.0)),
+        child: Align(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Text(text,
+                maxLines: 1, style: TextStyle(color: color ?? Colors.white, fontSize: 22 * u, fontWeight: FontWeight.bold, height: 1.0))),
       ),
     ),
   );
@@ -226,72 +233,106 @@ class _GalleryViewState extends State<GalleryView> {
     final shown = all == null ? <Clip>[] : filterClips(all, _filter, now);
     final used = (all ?? const <Clip>[]).fold<int>(0, (s, c) => s + c.bytes);
     final limit = _rec.settings.storageLimitGb * 1024 * 1024 * 1024;
+    // a phone held upright: the storage gets its own line and the note goes under it
+    final narrow = MediaQuery.sizeOf(context).width < 1000 * u;
+    // a phone held sideways: the wide layout, with the phone's margin and finger-sized buttons
+    final side = isPhoneScreen(MediaQuery.sizeOf(context)) && !narrow;
+    final usage = Text('${formatBytes(used)} of ${_rec.settings.storageLimitGb} GB',
+        key: const ValueKey('galleryUsage'), style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: 21 * u, height: 1.0));
+    final count = Text(all == null ? '' : '${all.length} ${all.length == 1 ? 'clip' : 'clips'}',
+        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 22 * u, height: 1.0));
+    Widget meter(double? width) => Container(
+          width: width,
+          height: 10 * u,
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(color: const Color(0xFF2E3034), borderRadius: BorderRadius.circular(5 * u)),
+          child: FractionallySizedBox(
+            widthFactor: limit <= 0 ? 0 : (used / limit).clamp(0.0, 1.0),
+            heightFactor: 1,
+            child: DecoratedBox(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5 * u))),
+          ),
+        );
     return Container(
       key: const ValueKey('galleryView'),
       color: const Color(0xFF0B0C0D),
-      padding: EdgeInsets.fromLTRB(20 * u, 26 * u, 20 * u, 0),
+      // a phone: the screen's 16 pt margin, like the other pages
+      padding: narrow ? const EdgeInsets.fromLTRB(16, 12, 16, 0) : side ? const EdgeInsets.fromLTRB(16, 8, 16, 0) : EdgeInsets.fromLTRB(20 * u, 26 * u, 20 * u, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Text('Gallery', style: TextStyle(color: Colors.white, fontSize: 34 * u, fontWeight: FontWeight.bold, height: 1.0)),
+            Text('Gallery', style: TextStyle(color: Colors.white, fontSize: narrow ? 28 : 34 * u, fontWeight: FontWeight.bold, height: 1.0)),
             SizedBox(width: 18 * u),
-            Text(all == null ? '' : '${all.length} ${all.length == 1 ? 'clip' : 'clips'}',
-                style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 22 * u, height: 1.0)),
-            const Spacer(),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('${formatBytes(used)} of ${_rec.settings.storageLimitGb} GB',
-                      key: const ValueKey('galleryUsage'),
-                      style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: 21 * u, height: 1.0)),
-                  SizedBox(width: 14 * u),
-                  Container(
-                    width: 220 * u,
-                    height: 10 * u,
-                    alignment: Alignment.centerLeft,
-                    decoration: BoxDecoration(color: const Color(0xFF2E3034), borderRadius: BorderRadius.circular(5 * u)),
-                    child: FractionallySizedBox(
-                      widthFactor: limit <= 0 ? 0 : (used / limit).clamp(0.0, 1.0),
-                      heightFactor: 1,
-                      child: DecoratedBox(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5 * u))),
+            // one part takes the room in between, so the buttons sit at the right edge (two
+            // flexible parts would split it, and a short one leaves its half empty): upright the
+            // count, which gives way first; sideways the storage, pushed against the buttons
+            if (narrow)
+              Expanded(child: count)
+            else ...[
+              count,
+              Expanded(
+                  child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          SizedBox(width: 16 * u),
+                          usage,
+                          SizedBox(width: 14 * u),
+                          meter(220 * u),
+                        ]),
+                      ),
                     ),
-                  ),
-                ]),
               ),
-            ),
-            SizedBox(width: 16 * u),
+              SizedBox(width: 16 * u),
+            ],
             if (_selecting) ...[
               galleryButton(u, 'Delete (${_selected.length})', () {
                 final pick = [for (final c in all ?? <Clip>[]) if (_selected.contains(c.id)) c];
                 if (pick.isNotEmpty) _delete(pick);
-              }, key: const ValueKey('galleryDeleteSelected'), danger: _selected.isNotEmpty),
+              }, key: const ValueKey('galleryDeleteSelected'), danger: _selected.isNotEmpty, tall: narrow || side),
               SizedBox(width: 12 * u),
               galleryButton(u, 'Cancel', () => setState(() {
                     _selecting = false;
                     _selected.clear();
-                  }), key: const ValueKey('gallerySelectCancel')),
+                  }), key: const ValueKey('gallerySelectCancel'), tall: narrow || side),
             ] else
-              galleryButton(u, 'Select', () => setState(() => _selecting = true), key: const ValueKey('gallerySelect')),
+              galleryButton(u, 'Select', () => setState(() => _selecting = true), key: const ValueKey('gallerySelect'), tall: narrow || side),
           ]),
-          SizedBox(height: 18 * u),
-          Row(children: [
-            for (final f in ClipFilter.values) ...[
-              _chip(f),
-              SizedBox(width: 10 * u),
-            ],
-            const Spacer(),
-            Flexible(
-              flex: 3,
-              child: Text('Over ${_rec.settings.storageLimitGb} GB the oldest unstarred clips are removed',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 19 * u)),
+          SizedBox(height: side ? 8 : 18 * u),
+          // the chips wrap onto a second line rather than scrolling sideways
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              flex: 6,
+              // a phone: the filters share the full width, like a segmented control
+              child: narrow
+                  ? Row(children: [
+                      for (final f in ClipFilter.values) ...[
+                        if (f != ClipFilter.values.first) const SizedBox(width: 8),
+                        Expanded(child: _chip(f, narrow)),
+                      ],
+                    ])
+                  : Wrap(spacing: 10 * u, runSpacing: 10 * u, children: [for (final f in ClipFilter.values) _chip(f, narrow, tall: side)]),
             ),
+            if (!narrow)
+              Flexible(
+                flex: 3,
+                child: Text('Over ${_rec.settings.storageLimitGb} GB the oldest unstarred clips are removed',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 19 * u)),
+              ),
           ]),
-          SizedBox(height: 18 * u),
+          // narrow (a phone held upright): the storage on its own line
+          if (narrow) ...[
+            SizedBox(height: 16 * u),
+            Row(children: [usage, SizedBox(width: 14 * u), Expanded(child: meter(null))]),
+            SizedBox(height: 8 * u),
+            Text('Over ${_rec.settings.storageLimitGb} GB the oldest unstarred clips are removed',
+                maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 19 * u)),
+          ],
+          SizedBox(height: side ? 12 : 18 * u),
           Expanded(
             child: all == null
                 ? const SizedBox.shrink()
@@ -304,24 +345,25 @@ class _GalleryViewState extends State<GalleryView> {
                           style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 24 * u),
                         ),
                       )
-                    : GridView.builder(
-                        padding: EdgeInsets.only(bottom: 20 * u),
+                    : LayoutBuilder(builder: (context, c) => GridView.builder(
+                        padding: EdgeInsets.only(bottom: side ? 16 : 20 * u),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          mainAxisSpacing: 26 * u,
-                          crossAxisSpacing: 22 * u,
+                          // four across the head unit, two on a phone held upright
+                          crossAxisCount: narrow ? 2 : (c.maxWidth / (380 * u)).floor().clamp(1, 4),
+                          mainAxisSpacing: narrow ? 16 : side ? 12 : 26 * u,
+                          crossAxisSpacing: narrow ? 12 : side ? 12 : 22 * u,
                           childAspectRatio: 1.25,
                         ),
                         itemCount: shown.length,
                         itemBuilder: (context, i) => _card(shown[i], now),
-                      ),
+                      )),
           ),
         ],
       ),
     );
   }
 
-  Widget _chip(ClipFilter f) {
+  Widget _chip(ClipFilter f, bool narrow, {bool tall = false}) {
     final u = widget.unit;
     final on = f == _filter;
     return InkWell(
@@ -329,10 +371,18 @@ class _GalleryViewState extends State<GalleryView> {
       onTap: () => setState(() => _filter = f),
       borderRadius: BorderRadius.circular(22 * u),
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 20 * u, vertical: 9 * u),
+        constraints: BoxConstraints(minHeight: narrow || tall ? 40 : 0),
+        padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 20 * u, vertical: 9 * u),
         decoration: BoxDecoration(color: on ? const Color(0xFF2E3034) : const Color(0xFF1A1B1D), borderRadius: BorderRadius.circular(22 * u)),
-        child: Text(clipFilterLabel(f),
-            style: TextStyle(color: on ? Colors.white : const Color(0xFF9A9A9A), fontSize: 21 * u, fontWeight: FontWeight.w600, height: 1.0)),
+        child: Align(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(clipFilterLabel(f),
+                style: TextStyle(color: on ? Colors.white : const Color(0xFF9A9A9A), fontSize: 21 * u, fontWeight: FontWeight.w600, height: 1.0)),
+          ),
+        ),
       ),
     );
   }

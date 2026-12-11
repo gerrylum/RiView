@@ -1,5 +1,6 @@
 // the app's one screen: the menu column on the left, the camera view (augmented road
-// view) in the middle, and the status bar along the bottom under it
+// view) in the middle, and the status bar along the bottom under it. On a screen taller than
+// it is wide (a phone held upright) the menu is a row along the bottom instead
 //
 // laid out from the redesign mockup, a 1920x1000 screen; `unit` scales its pixels
 
@@ -11,7 +12,9 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
 import 'package:opview/selfdrive/ui/gallery/gallery_view.dart';
 import 'package:opview/selfdrive/ui/navigate/navigate_view.dart';
+import 'package:opview/selfdrive/ui/details/details_view.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
+import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart' show enhancedCornerRadius, enhancedUnit;
 import 'package:opview/selfdrive/ui/settings/settings_page.dart';
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart';
 import 'package:opview/selfdrive/ui/shell/status_bar.dart';
@@ -24,8 +27,34 @@ import 'package:opview/services/updater.dart';
 const shellRefWidth = 1920.0;
 const shellRefHeight = 1000.0;
 
+/// upright, this many mockup pixels span the width: big enough to read and tap on a phone
+const shellPortraitRefWidth = 640.0;
+
+/// the menu's and status bar's colour, also behind the notch and home bar
+const shellBarColor = Color(0xFF0E0F10);
+
 /// mockup pixel size on a screen of [size]
-double shellUnit(Size size) => min(size.width / shellRefWidth, size.height / shellRefHeight);
+double shellUnit(Size size) =>
+    size.height > size.width ? size.width / shellPortraitRefWidth : min(size.width / shellRefWidth, size.height / shellRefHeight);
+
+/// a phone's menu column is narrower: beside the Dynamic Island's margin, the full width is too much
+const phoneRailWidth = 124.0;
+
+/// the upright tab bar's scale: the rail's 46 px icons become iOS's 26 pt
+const phoneTabUnit = 26 / 46;
+
+/// the smallest mockup pixel a phone gets: menu entries stay at least 44 points tall when it is turned sideways
+const phoneMinUnit = 0.5;
+
+/// a phone, either way up (logical pixels): it may turn upright, and has no Exit. Head units
+/// (944x555 the smallest), the EVPlay and tablets are bigger and stay landscape
+bool isPhoneScreen(Size size) => size.shortestSide < 500 && size.longestSide < 1024;
+
+/// upright, the driving view is this shape (the camera is cropped at the sides, as when wide)
+const portraitRoadAspect = 4 / 3;
+
+/// upright, the room kept under the figures for the four condensed Details cards (iOS points)
+const _uprightCardsHeight = 4 * 62.0 + 3 * 8;
 
 class AppShell extends StatefulWidget {
   final UIState uiState;
@@ -119,6 +148,15 @@ class _AppShellState extends State<AppShell> {
   int _shareId = 0;
   bool _wasConnected = false;
   bool _explaining = false;
+
+  // the camera alone, without the menu and status bar: a tap on the driving view
+  bool _videoOnly = false;
+
+  // the camera area and status bar: what Record captures; kept across turning the phone
+  final _captureKey = GlobalKey();
+
+  // the driving view keeps its state (and video) across layout changes
+  final _roadKey = GlobalKey();
 
   UIState get uiState => widget.uiState;
   AppSettings get settings => widget.settings;
@@ -259,20 +297,32 @@ class _AppShellState extends State<AppShell> {
 
   Widget _screen(BuildContext context) {
     final r = recorder;
+    final screen = MediaQuery.sizeOf(context);
+    // upright the menu row runs under the home bar, its colour filling it
+    final homeBar = screen.height > screen.width ? MediaQuery.paddingOf(context).bottom : 0.0;
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: shellBarColor,
       // the keyboard covers the bottom of the screen rather than shrinking it: the app is sized
       // to the screen (shellUnit), so a shorter body would draw everything smaller. Navigate's
       // search makes room above the keyboard itself
       resizeToAvoidBottomInset: false,
-      body: LayoutBuilder(builder: (context, constraints) {
-        final unit = shellUnit(constraints.biggest);
-        final railW = menuRailWidth * unit;
-        // what Record captures: everything right of the menu (camera area and status bar)
+      // clear of notches, the Dynamic Island and the home bar
+      body: SafeArea(bottom: homeBar == 0, child: LayoutBuilder(builder: (context, constraints) {
+        final phone = isPhoneScreen(screen);
+        final unit = phone ? max(shellUnit(constraints.biggest), phoneMinUnit) : shellUnit(constraints.biggest);
+        final upright = constraints.maxHeight > constraints.maxWidth;
+        // upright, Details shows under the camera; sideways it takes the camera's place
+        final cameraTappable = _page == null && (upright || !settings.detailsOpen) && uiState.isConnected;
+        final videoOnly = _videoOnly && cameraTappable;
+        // what Record captures: the camera area and status bar, wherever they are on the screen
         if (r != null) {
           final dpr = MediaQuery.of(context).devicePixelRatio;
-          final crop = Rect.fromLTWH(railW * dpr, 0, (constraints.maxWidth - railW) * dpr, constraints.maxHeight * dpr);
-          WidgetsBinding.instance.addPostFrameCallback((_) => r.setCrop(crop));
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final box = _captureKey.currentContext?.findRenderObject() as RenderBox?;
+            if (box == null || !box.hasSize) return;
+            final at = box.localToGlobal(Offset.zero);
+            r.setCrop(Rect.fromLTWH(at.dx * dpr, at.dy * dpr, box.size.width * dpr, box.size.height * dpr));
+          });
         }
         final active = switch (_page) {
           ShellPage.navigate => MenuItem.navigate,
@@ -280,81 +330,192 @@ class _AppShellState extends State<AppShell> {
           ShellPage.settings => MenuItem.settings,
           null => settings.detailsOpen ? MenuItem.details : null,
         };
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-          child: Row(
+        final menu = MenuRail(
+            // upright, an iOS tab bar's proportions: 26 pt icons, 11 pt labels
+            unit: upright ? phoneTabUnit : unit,
+            active: active,
+            roadView: _page == null,
+            record: recordBadge(r),
+            showExit: !phone,
+            // phones switch Details on the Road screen; sideways that switch is in the status bar, unless it's hidden
+            showDetails: !phone || (!upright && !settings.shows(DriveSection.statusBar)),
+            width: phone ? phoneRailWidth : menuRailWidth,
+            itemGap: phone && !upright ? 12 : null,
+            horizontal: upright,
+            bottomInset: homeBar,
+            onSelect: (item) => _onMenu(context, item));
+        final statusShown = settings.shows(DriveSection.statusBar) && !videoOnly;
+        final camera = AugmentedRoadView(
+          key: _roadKey,
+          uiState: uiState,
+          videoRenderer: widget.videoRenderer,
+          loadManualHost: widget.loadManualHost,
+          onSetManualHost: widget.onSetManualHost,
+          currentHost: widget.currentHost,
+          settings: settings,
+          details: settings.detailsOpen && !upright,
+          onOpenSettings: _openSettings,
+          mapTiles: widget.mapTiles,
+        );
+        // a tap on the camera (connected): the camera alone, and back
+        final road = GestureDetector(
+          key: const ValueKey('roadArea'),
+          behavior: HitTestBehavior.opaque,
+          onTap: cameraTappable ? () => setState(() => _videoOnly = !_videoOnly) : null,
+          child: camera,
+        );
+        void toggleDetails() => settings.setDetailsOpen(!settings.detailsOpen);
+        final main = KeyedSubtree(
+          key: _captureKey,
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              MenuRail(
-                  unit: unit,
-                  active: active,
-                  roadView: _page == null,
-                  record: recordBadge(r),
-                  onSelect: (item) => _onMenu(context, item)),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: Stack(fit: StackFit.expand, children: [
-                        // kept while a page is open, so the video does not restart
-                        Offstage(
-                          offstage: _page != null,
-                          child: AugmentedRoadView(
-                            uiState: uiState,
-                            videoRenderer: widget.videoRenderer,
-                            loadManualHost: widget.loadManualHost,
-                            onSetManualHost: widget.onSetManualHost,
-                            currentHost: widget.currentHost,
-                            settings: settings,
-                            details: settings.detailsOpen,
-                            onOpenSettings: _openSettings,
-                            mapTiles: widget.mapTiles,
-                          ),
-                        ),
-                        if (_page == ShellPage.gallery && r != null) GalleryView(recorder: r, unit: unit, playback: widget.playback),
-                        if (_page == ShellPage.navigate && widget.sendNavDestination != null)
-                          NavigateView(
-                            uiState: uiState,
-                            settings: settings,
-                            unit: unit,
-                            send: widget.sendNavDestination!,
-                            onClose: () => _show(null),
-                            search: widget.placeSearch,
-                            tiles: widget.mapTiles,
-                            onAddKey: () => _openSettings(at: SettingsCategory.navigation),
-                            sharedText: _shareText,
-                            sharedId: _shareId,
-                            onSharedTaken: () => _shareText = null,
-                            resolveShared: widget.resolveShared,
-                          ),
-                        if (_page == ShellPage.settings)
-                          SettingsPage(
-                            key: ValueKey(_settingsAt),
-                            initial: _settingsAt,
-                            settings: settings,
-                            uiState: uiState,
-                            unit: unit,
-                            updater: widget.updater ?? appUpdater,
-                            recorder: r,
-                            host: widget.currentHost?.call(),
-                            hostIsManual: _hostIsManual,
-                            onChangeHost: widget.onSetManualHost == null ? null : _changeHost,
-                            onReconnect: widget.onReconnect,
-                            build: opviewBuild,
-                            onDone: () => _show(null),
-                          ),
-                      ]),
+                // pages get the camera's rounded corners
+                child: LayoutBuilder(
+                  builder: (context, area) => ClipRRect(
+                    borderRadius: BorderRadius.circular(enhancedCornerRadius * enhancedUnit(area.biggest)),
+                    child: Stack(fit: StackFit.expand, children: [
+                  // kept while a page is open, so the video does not restart
+                  Offstage(
+                    offstage: _page != null,
+                    child: upright
+                          // upright, in iOS points: the camera at the top, then the comma's figures as a grid,
+                          // then the Details row; Details opens the condensed cards under it. Nothing above the
+                          // cards moves. The camera is as tall as leaves the cards room, 16:9 to 4:3
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: LayoutBuilder(builder: (context, c) {
+                                // the gaps, the grid (two 52 pt rows), the Details row and the cards
+                                const below = 8 + 12 + 112 + 12 + 44 + 8 + _uprightCardsHeight + 12;
+                                final w = c.maxWidth;
+                                final cameraHeight = videoOnly ? min(c.maxHeight, w / portraitRoadAspect) : (c.maxHeight - below).clamp(w * 9 / 16, w * 3 / 4);
+                                return Column(
+                                  mainAxisAlignment: videoOnly ? MainAxisAlignment.center : MainAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (!videoOnly) const SizedBox(height: 8),
+                                    ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: cameraHeight, child: road)),
+                                    if (!videoOnly) ...[
+                                      if (statusShown) ...[
+                                        const SizedBox(height: 12),
+                                        StatusGrid(uiState: uiState, clockMode: settings.clockMode),
+                                      ],
+                                      const SizedBox(height: 12),
+                                      DetailsRow(on: settings.detailsOpen, onTap: toggleDetails),
+                                      const SizedBox(height: 8),
+                                      Expanded(child: settings.detailsOpen ? DetailsView(uiState: uiState) : const SizedBox.shrink()),
+                                    ],
+                                  ],
+                                );
+                              }),
+                            )
+                          : road,
+                  ),
+                  if (_page == ShellPage.gallery && r != null) GalleryView(recorder: r, unit: unit, playback: widget.playback),
+                  if (_page == ShellPage.navigate && widget.sendNavDestination != null)
+                    NavigateView(
+                      uiState: uiState,
+                      settings: settings,
+                      unit: unit,
+                      send: widget.sendNavDestination!,
+                      onClose: () => _show(null),
+                      search: widget.placeSearch,
+                      tiles: widget.mapTiles,
+                      onAddKey: () => _openSettings(at: SettingsCategory.navigation),
+                      sharedText: _shareText,
+                      sharedId: _shareId,
+                      onSharedTaken: () => _shareText = null,
+                      resolveShared: widget.resolveShared,
                     ),
-                    if (settings.shows(DriveSection.statusBar))
-                      StatusBar(uiState: uiState, clockMode: settings.clockMode, unit: unit),
-                  ],
+                  if (_page == ShellPage.settings)
+                    SettingsPage(
+                      key: ValueKey(_settingsAt),
+                      initial: _settingsAt,
+                      settings: settings,
+                      uiState: uiState,
+                      unit: unit,
+                      updater: widget.updater ?? appUpdater,
+                      recorder: r,
+                      host: widget.currentHost?.call(),
+                      hostIsManual: _hostIsManual,
+                      onChangeHost: widget.onSetManualHost == null ? null : _changeHost,
+                      onReconnect: widget.onReconnect,
+                      build: opviewBuild,
+                      onDone: () => _show(null),
+                    ),
+                    ]),
+                  ),
                 ),
               ),
+              // upright it is under the camera, and pages get the whole height. A phone turned
+              // sideways has its Details switch first on the left
+              // a phone: only under the driving view and Navigate (Settings and Gallery want the
+              // room). Details is always there; from Navigate it goes back to Road with Details on
+              if (statusShown && !upright && (!phone || _page == null || _page == ShellPage.navigate))
+                StatusBar(
+                  uiState: uiState,
+                  clockMode: settings.clockMode,
+                  unit: unit,
+                  onDetails: !phone
+                      ? null
+                      : _page == null
+                          ? toggleDetails
+                          : () {
+                              _show(null);
+                              settings.setDetailsOpen(true);
+                            },
+                  detailsOn: _page == null && settings.detailsOpen,
+                ),
             ],
           ),
         );
-      }),
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+          child: videoOnly
+              ? main
+              : upright
+                  ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_header(unit), Expanded(child: main), menu])
+                  // a phone sideways: a little room above the camera and pages, off the screen's top edge
+                  : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      menu,
+                      Expanded(child: phone ? Padding(padding: const EdgeInsets.only(top: 8), child: main) : main),
+                    ]),
+        );
+      })),
+    );
+  }
+
+  /// upright, across the top: the logo and name, and whether the comma is connected
+  Widget _header(double unit) {
+    final connected = uiState.isConnected;
+    final color = connected ? const Color(0xFF3ADB6D) : const Color(0xFFFFB020);
+    return Container(
+      key: const ValueKey('phoneHeader'),
+      color: shellBarColor,
+      // the screen's 16 pt margin, so the logo lines up with the camera and the cards
+      // in iOS points: a 32 pt logo, a 20 pt name, a 13 pt pill; 48 pt tall
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Row(children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.asset('assets/icons/riview_logo.png',
+              key: const ValueKey('headerLogo'), width: 32, height: 32, filterQuality: FilterQuality.medium),
+        ),
+        const SizedBox(width: 10),
+        const Text('RiView', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold, height: 1.0)),
+        const Spacer(),
+        Container(
+          key: const ValueKey('connectionPill'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+            Text(connected ? 'Connected' : 'Connecting…', style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600, height: 1.0)),
+          ]),
+        ),
+      ]),
     );
   }
 
@@ -450,13 +611,15 @@ Future<bool> showRecordExplainer(BuildContext context, {required int bufferSecon
         const SizedBox(height: 12),
         Text('$keep Clips stop at 5 minutes.'),
         const SizedBox(height: 12),
-        const Text('Android asks once each time RiView starts, and shows its screen-recording icon while '
+        const Text(
+            'Android asks once each time RiView starts, and shows its screen-recording icon while '
             'recording is ready. Nothing leaves the head unit unless you share it.',
             style: TextStyle(color: Color(0xFF8C8C8C))),
       ]),
       actions: [
         TextButton(key: const ValueKey('explainerNotNow'), onPressed: () => Navigator.of(context).pop(false), child: const Text('Not now')),
-        FilledButton(key: const ValueKey('explainerContinue'), onPressed: () => Navigator.of(context).pop(true), child: const Text('Continue')),
+        FilledButton(
+            key: const ValueKey('explainerContinue'), onPressed: () => Navigator.of(context).pop(true), child: const Text('Continue')),
       ],
     ),
   );

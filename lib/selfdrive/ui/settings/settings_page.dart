@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/selfdrive/ui/navigate/navigate_view.dart' show askPlaceName;
+import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
@@ -114,10 +115,21 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   late SettingsCategory _cat = widget.initial;
 
+  // too narrow for the list beside the page (a phone held upright): one at a time. Settings
+  // from the menu starts on the list; opened at a page (Add token), on that page
+  late bool _listShown = widget.initial == SettingsCategory.drivingView;
+
   // what the Recording page shows about the clips, read when it opens
   List<Clip>? _clips;
 
   double get u => widget.unit;
+
+  /// a phone (too narrow for the list beside the page): iOS spacing, 44 pt targets (set in build)
+  bool _narrow = false;
+
+  /// a phone either way up: 44 pt targets and the 16 pt margin, also sideways beside the list (set in build)
+  bool _phone = false;
+
   AppSettings get s => widget.settings;
   UIState get st => widget.uiState;
 
@@ -134,7 +146,10 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _open(SettingsCategory c) {
-    setState(() => _cat = c);
+    setState(() {
+      _cat = c;
+      _listShown = false;
+    });
     if (c == SettingsCategory.recording) _loadClips();
   }
 
@@ -149,41 +164,116 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (context, _) => Container(
         key: const ValueKey('settingsPage'),
         color: _bg,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _categories(),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(30 * u, 26 * u, 30 * u, 0),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Row(children: [
-                  Expanded(
-                    child: Text(settingsCategoryLabel(_cat),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Colors.white, fontSize: 32 * u, fontWeight: FontWeight.bold, height: 1.0)),
-                  ),
-                  _button('Done', widget.onDone, primary: true, key: 'settingsDone'),
-                ]),
-                SizedBox(height: 18 * u),
-                Expanded(
-                  child: SingleChildScrollView(
-                    key: ValueKey('settingsBody_${_cat.name}'),
-                    padding: EdgeInsets.only(bottom: 26 * u),
-                    child: _body(),
-                  ),
-                ),
-              ]),
-            ),
-          ),
-        ]),
+        child: LayoutBuilder(builder: (context, c) {
+          _narrow = c.maxWidth < 1300 * u;
+          _phone = isPhoneScreen(MediaQuery.sizeOf(context));
+          if (!_narrow) {
+            return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_categories(), Expanded(child: _page())]);
+          }
+          return _listShown ? _list() : _page(onBack: () => setState(() => _listShown = true));
+        }),
       ),
     );
   }
 
-  Widget _categories() {
+  /// the open category: its name, Done, and what it holds; [onBack] adds a way back to the list
+  Widget _page({VoidCallback? onBack}) {
+    return Padding(
+      padding: _narrow ? const EdgeInsets.fromLTRB(4, 8, 16, 0) : _phone ? const EdgeInsets.fromLTRB(16, 12, 16, 0) : EdgeInsets.fromLTRB((onBack == null ? 30 : 14) * u, 26 * u, 30 * u, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          if (onBack != null)
+            IconButton(
+              key: const ValueKey('settingsBack'),
+              onPressed: onBack,
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              icon: Icon(Icons.arrow_back_ios_new, color: Colors.white, size: _narrow ? 22 : 30 * u),
+            ),
+          Expanded(
+            child: Text(settingsCategoryLabel(_cat),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white, fontSize: 32 * u, fontWeight: FontWeight.bold, height: 1.0)),
+          ),
+          _button('Done', widget.onDone, primary: true, key: 'settingsDone'),
+        ]),
+        SizedBox(height: 18 * u),
+        Expanded(
+          child: SingleChildScrollView(
+            key: ValueKey('settingsBody_${_cat.name}'),
+            // on a phone the cards line up with the title, on the screen's 16 pt margin
+            padding: _narrow ? const EdgeInsets.fromLTRB(12, 0, 0, 16) : _phone ? const EdgeInsets.only(bottom: 16) : EdgeInsets.only(bottom: 26 * u),
+            child: _body(),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  /// a phone: the categories as an iOS grouped list, each a 52 pt row with its icon and a
+  /// chevron, on the screen's 16 pt margin
+  Widget _list() {
+    final updateWaiting = widget.updater.status == UpdateStatus.available;
+    final rows = <Widget>[
+      for (final c in SettingsCategory.values)
+        InkWell(
+          key: ValueKey('settingsCat_${c.name}'),
+          onTap: () => _open(c),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(children: [
+              // the same icons as the list beside the page (sideways, head units)
+              SizedBox(width: 30, child: Icon(_categoryIcon(c), color: const Color(0xFF9A9A9A), size: 24)),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(settingsCategoryLabel(c),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, height: 1.2)),
+              ),
+              if (c == SettingsCategory.about && updateWaiting) ...[
+                Container(
+                  key: const ValueKey('settingsUpdateDot'),
+                  width: 10,
+                  height: 10,
+                  decoration: const BoxDecoration(color: _amber, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 8),
+              ],
+              const Icon(Icons.chevron_right, color: Color(0xFF6E6E6E), size: 22),
+            ]),
+          ),
+        ),
+    ];
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
+      const Padding(
+        padding: EdgeInsets.fromLTRB(4, 0, 0, 16),
+        child: Text('Settings', style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold, height: 1.0)),
+      ),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Material(
+        color: const Color(0xFF16171A),
+        child: Column(children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            // hairlines between rows, from the label (as iOS insets them)
+            if (i > 0) const Divider(height: 1, thickness: 1, indent: 58, color: Color(0x14FFFFFF)),
+            rows[i],
+          ],
+        ]),
+      )),
+      if (widget.build != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 16, 0, 0),
+          child: Text('RiView · ${widget.build}', style: const TextStyle(color: Color(0xFF6E6E6E), fontSize: 13)),
+        ),
+    ]);
+  }
+
+  /// the list of categories; [width] null spans the page (alone on a narrow screen)
+  Widget _categories({double? width = 360}) {
     final updateWaiting = widget.updater.status == UpdateStatus.available;
     return Container(
-      width: 360 * u,
+      width: width == null ? null : width * u,
       padding: EdgeInsets.fromLTRB(18 * u, 26 * u, 18 * u, 20 * u),
       decoration: const BoxDecoration(border: Border(right: BorderSide(color: Color(0x0FFFFFFF)))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -196,7 +286,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               for (final c in SettingsCategory.values)
                 Padding(
-                  padding: EdgeInsets.only(bottom: 6 * u),
+                  padding: EdgeInsets.only(bottom: _phone ? 0 : 6 * u),
                   child: Material(
                     color: c == _cat ? const Color(0xFF2A2C30) : Colors.transparent,
                     borderRadius: BorderRadius.circular(16 * u),
@@ -204,7 +294,8 @@ class _SettingsPageState extends State<SettingsPage> {
                       key: ValueKey('settingsCat_${c.name}'),
                       borderRadius: BorderRadius.circular(16 * u),
                       onTap: () => _open(c),
-                      child: Padding(
+                      child: Container(
+                        constraints: BoxConstraints(minHeight: _phone ? 44 : 0),
                         padding: EdgeInsets.symmetric(horizontal: 18 * u, vertical: 16 * u),
                         child: Row(children: [
                           Icon(_categoryIcon(c), color: c == _cat ? Colors.white : const Color(0xFF9A9A9A), size: 32 * u),
@@ -277,7 +368,12 @@ class _SettingsPageState extends State<SettingsPage> {
     return LayoutBuilder(builder: (context, c) {
       final narrow = c.maxWidth < 1100 * u;
       final picture = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        DrivingViewPicture(settings: s, unit: u, onToggle: _toggle, shown: _shown),
+        // shrinks to fit a narrow page (a phone held upright)
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: DrivingViewPicture(settings: s, unit: u, onToggle: _toggle, shown: _shown),
+        ),
         SizedBox(height: 10 * u),
         Text('Tap a part of the screen to hide or show it', style: TextStyle(color: _label, fontSize: 19 * u)),
         SizedBox(height: 16 * u),
@@ -917,7 +1013,8 @@ class _SettingsPageState extends State<SettingsPage> {
       key: ValueKey(key),
       onTap: onTap,
       borderRadius: BorderRadius.circular(10 * u),
-      child: Padding(
+      child: Container(
+        constraints: BoxConstraints(minHeight: _narrow || _phone ? 44 : 0),
         padding: EdgeInsets.symmetric(vertical: 7 * u),
         child: Row(children: [
           Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 22 * u))),
@@ -951,7 +1048,8 @@ class _SettingsPageState extends State<SettingsPage> {
               onTap: () => onPick(v),
               borderRadius: BorderRadius.circular(10 * u),
               child: Container(
-                padding: EdgeInsets.symmetric(vertical: 12 * u),
+                constraints: BoxConstraints(minHeight: _narrow || _phone ? 40 : 0),
+                padding: EdgeInsets.symmetric(vertical: 12 * u, horizontal: 6 * u),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: v == current ? const Color(0xFF3A3D42) : null, borderRadius: BorderRadius.circular(10 * u)),
                 child: FittedBox(
@@ -977,9 +1075,13 @@ class _SettingsPageState extends State<SettingsPage> {
           key: key == null ? null : ValueKey(key),
           onTap: onTap,
           borderRadius: BorderRadius.circular(12 * u),
-          child: Padding(
+          child: Container(
+            constraints: BoxConstraints(minHeight: _narrow || _phone ? 44 : 0),
             padding: EdgeInsets.symmetric(horizontal: 22 * u, vertical: 11 * u),
-            child: Text(text, style: TextStyle(color: Colors.white, fontSize: 22 * u, fontWeight: FontWeight.bold, height: 1.0)),
+            child: Align(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(text, style: TextStyle(color: Colors.white, fontSize: 22 * u, fontWeight: FontWeight.bold, height: 1.0))),
           ),
         ),
       ),

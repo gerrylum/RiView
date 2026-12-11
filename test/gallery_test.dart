@@ -167,10 +167,10 @@ void main() {
     });
     tearDown(() => recorder.dispose());
 
-    Future<void> show(WidgetTester tester, {double w = 1770, double h = 916}) async {
+    Future<void> show(WidgetTester tester, {double w = 1770, double h = 916, double? unit}) async {
       _screen(tester, w, h);
       await tester.pumpWidget(MaterialApp(
-        home: Scaffold(body: GalleryView(recorder: recorder, unit: w / 1770, playback: (_) => playback)),
+        home: Scaffold(body: GalleryView(recorder: recorder, unit: unit ?? w / 1770, playback: (_) => playback)),
       ));
       // the clips are read from disk
       await _io(tester);
@@ -186,6 +186,27 @@ void main() {
       expect(find.text('1:00'), findsOneWidget);
       expect(find.text('2:00'), findsOneWidget);
       expect(find.textContaining('of 10 GB'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a phone held upright: two across on the 16 pt margin, 44 pt buttons; the player\'s actions at the bottom', (tester) async {
+      // the shell's scale for a phone held upright (shellUnit)
+      await show(tester, w: 393, h: 700, unit: 393 / 640);
+      final cards = find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_'));
+      final first = tester.getRect(cards.at(0)), second = tester.getRect(cards.at(1));
+      expect(first.left, 16);
+      expect(second.right, closeTo(393 - 16, 0.5));
+      expect(second.top, first.top);
+      expect(tester.getRect(find.byKey(const ValueKey('gallerySelect'))).height, greaterThanOrEqualTo(44));
+      await tester.tap(cards.first);
+      await _io(tester);
+      final video = tester.getRect(find.byKey(const ValueKey('clipScrubber')));
+      final delete = tester.getRect(find.byKey(const ValueKey('clipDelete')));
+      for (final k in ['clipBack', 'clipStar', 'clipExport', 'clipDelete']) {
+        expect(tester.getRect(find.byKey(ValueKey(k))).height, greaterThanOrEqualTo(44), reason: k);
+      }
+      expect(delete.top, greaterThan(video.bottom));
+      expect(delete.bottom, closeTo(700 - 16, 0.5));
       expect(tester.takeException(), isNull);
     });
 

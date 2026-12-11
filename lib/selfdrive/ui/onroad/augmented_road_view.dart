@@ -5,6 +5,8 @@
 // sections show is chosen in Settings > Display. The menu column and the status bar
 // around it belong to the app shell (shell/app_shell.dart)
 
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:opview/common/transformations.dart';
@@ -83,6 +85,9 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
       body: LayoutBuilder(builder: (context, constraints) {
         final screenH = constraints.maxHeight;
         final scale = screenH / 1080.0;
+        // the connecting text and its buttons: by height, but readable and tappable in a small camera
+        // area (a phone), and never wider than the area
+        final textScale = min(constraints.maxWidth / 720, max(scale, 0.5));
         final settings = widget.settings;
         final speedLimitDisplay = settings?.speedLimitDisplay ?? SpeedLimitDisplay.auto;
         // read by the layout through UIState.showRoadName
@@ -147,10 +152,11 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                   child: Center(child: DataPausedTag(scale: scale)),
                 ),
 
-              // connecting overlay with rolling status log
+              // connecting overlay with rolling status log; text sized for a narrow area too (Details
+              // on a phone held upright), and over Details nearly opaque so the cards don't show through
               if (!widget.uiState.isConnected)
                 Container(
-                  color: const Color(0xCC000000),
+                  color: widget.details ? const Color(0xF2000000) : const Color(0xCC000000),
                   alignment: Alignment.center,
                   child: SingleChildScrollView(
                     child: Column(
@@ -160,34 +166,34 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                           'Connecting…',
                           style: TextStyle(
                             color: const Color(0x99FFFFFF),
-                            fontSize: 40 * scale,
+                            fontSize: 40 * textScale,
                             fontWeight: FontWeight.w300,
                           ),
                         ),
                         Text(
                           'RiView $opviewBuild',
-                          style: TextStyle(color: const Color(0x66FFFFFF), fontSize: 18 * scale),
+                          style: TextStyle(color: const Color(0x66FFFFFF), fontSize: 18 * textScale),
                         ),
-                        SizedBox(height: 20 * scale),
+                        SizedBox(height: 20 * textScale),
                         ...widget.uiState.connectionLog.map((line) => Text(
                           line,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: const Color(0x66FFFFFF),
-                            fontSize: 16 * scale,
+                            fontSize: 16 * textScale,
                             fontFamily: 'monospace',
                             fontWeight: FontWeight.w300,
                           ),
                         )),
                         if (widget.onSetManualHost != null) ...[
-                          SizedBox(height: 20 * scale),
+                          SizedBox(height: 20 * textScale),
                           TextButton(
                             onPressed: () => askForDeviceIp(context,
                                 loadManualHost: widget.loadManualHost, onSetManualHost: widget.onSetManualHost!),
                             child: Text(
                               'Set device IP',
-                              style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 20 * scale),
+                              style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 20 * textScale),
                             ),
                           ),
                         ],
@@ -201,7 +207,7 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                                     currentHost: widget.currentHost),
                             child: Text(
                               'Settings',
-                              style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 20 * scale),
+                              style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 20 * textScale),
                             ),
                           ),
                       ],

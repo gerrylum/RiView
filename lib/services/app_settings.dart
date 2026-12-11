@@ -76,7 +76,6 @@ const _oldMapTilerKeyKey = 'maptiler_key';
 enum MapStyle { dark, streets }
 
 String mapStyleLabel(MapStyle s) => switch (s) { MapStyle.dark => 'Night', MapStyle.streets => 'Day' };
-const _detailsOpenKey = 'details_open';
 const _recordBufferKey = 'record_buffer_s';
 const _navHomeKey = 'nav_home';
 const _navWorkKey = 'nav_work';
@@ -134,7 +133,8 @@ class AppSettings extends ChangeNotifier {
   /// the last brightness set by hand, for the slider while Auto is on
   double manualBrightness = 0.6;
 
-  /// the Details view is showing instead of the full camera view (remembered between runs)
+  /// the Details view is showing instead of the full camera view; the app always opens on the
+  /// plain driving view
   bool detailsOpen = false;
 
   /// Record keeps this many seconds from before a tap (0: no buffer)
@@ -185,7 +185,6 @@ class AppSettings extends ChangeNotifier {
     brightness = savedBrightness == null || savedBrightness < 0 ? null : savedBrightness.clamp(minBrightness, 1.0).toDouble();
     if (savedBrightness != null && savedBrightness >= 0) manualBrightness = brightness!;
     system.setAppBrightness(brightness);
-    detailsOpen = prefs.getBool(_detailsOpenKey) ?? false;
     final buffer = prefs.getInt(_recordBufferKey);
     recordBufferSeconds = recordBufferChoices.contains(buffer) ? buffer! : 60;
     final limit = prefs.getInt(_storageLimitKey);
@@ -281,8 +280,6 @@ class AppSettings extends ChangeNotifier {
     if (value == detailsOpen) return;
     detailsOpen = value;
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_detailsOpenKey, value);
   }
 
   Future<void> setRecordBufferSeconds(int value) async {

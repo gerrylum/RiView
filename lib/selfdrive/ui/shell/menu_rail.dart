@@ -1,5 +1,6 @@
 // menu column down the left of the screen: the logo, then Road (the driving view), Navigate,
-// Details, Record, Settings and Gallery, with Exit at the bottom
+// Details, Record, Settings and Gallery, with Exit at the bottom. On a phone held upright it is a
+// row along the bottom instead, without the logo or Exit
 //
 // sizes are in the redesign mockup's pixels (a 1920x1000 screen), scaled by `unit`
 
@@ -139,13 +140,65 @@ class MenuRail extends StatelessWidget {
 
   final void Function(MenuItem item) onSelect;
 
-  const MenuRail({super.key, required this.unit, this.active, this.roadView = false, this.record, required this.onSelect});
+  /// Exit at the bottom; phones leave it out (they have their own Home)
+  final bool showExit;
+
+  /// a row along the bottom (a phone held upright) rather than a column
+  final bool horizontal;
+
+  /// room left under the row for the phone's home bar; the row's colour fills it
+  final double bottomInset;
+
+  /// Details as an entry; phones leave it out (Road has its own Details switch)
+  final bool showDetails;
+
+  /// the column's width in mockup pixels
+  final double width;
+
+  /// the room under each entry in the column, in points; null: 4 mockup pixels
+  final double? itemGap;
+
+  const MenuRail({
+    super.key,
+    required this.unit,
+    this.active,
+    this.roadView = false,
+    this.record,
+    required this.onSelect,
+    this.showExit = true,
+    this.horizontal = false,
+    this.bottomInset = 0,
+    this.showDetails = true,
+    this.width = menuRailWidth,
+    this.itemGap,
+  });
+
+  List<MenuItem> get _pages => [
+        MenuItem.road,
+        MenuItem.navigate,
+        if (showDetails) MenuItem.details,
+        MenuItem.record,
+        MenuItem.settings,
+        MenuItem.gallery,
+      ];
 
   @override
   Widget build(BuildContext context) {
+    if (horizontal) {
+      return Container(
+        key: const ValueKey('menuRail'),
+        color: _railColor,
+        padding: EdgeInsets.fromLTRB(6 * unit, 8 * unit, 6 * unit, 8 * unit + bottomInset),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          // the tabs share the width: as big a target as the row allows
+          children: [for (final item in _pages) Expanded(child: _item(item))],
+        ),
+      );
+    }
     return Container(
       key: const ValueKey('menuRail'),
-      width: menuRailWidth * unit,
+      width: width * unit,
       color: _railColor,
       padding: EdgeInsets.fromLTRB(0, 14 * unit, 0, 20 * unit),
       child: Column(
@@ -155,8 +208,8 @@ class MenuRail extends StatelessWidget {
             child: Image.asset(
               'assets/icons/riview_logo.png',
               key: const ValueKey('menuLogo'),
-              width: (menuRailWidth - 30) * unit,
-              height: (menuRailWidth - 30) * unit,
+              width: (width - 30) * unit,
+              height: (width - 30) * unit,
               filterQuality: FilterQuality.medium,
             ),
           ),
@@ -165,21 +218,11 @@ class MenuRail extends StatelessWidget {
           Expanded(
             child: SingleChildScrollView(
               child: Column(
-                children: [
-                  for (final item in const [
-                    MenuItem.road,
-                    MenuItem.navigate,
-                    MenuItem.details,
-                    MenuItem.record,
-                    MenuItem.settings,
-                    MenuItem.gallery,
-                  ])
-                    _item(item),
-                ],
+                children: [for (final item in _pages) _item(item)],
               ),
             ),
           ),
-          _item(MenuItem.exit),
+          if (showExit) _item(MenuItem.exit),
         ],
       ),
     );
@@ -190,7 +233,7 @@ class MenuRail extends StatelessWidget {
     final color = badge is RecordingBadge ? _recordColor : (item == MenuItem.exit ? _exitColor : _itemColor);
     final on = item == active || (item == MenuItem.road && roadView);
     return Padding(
-      padding: EdgeInsets.only(bottom: 4 * unit),
+      padding: horizontal ? EdgeInsets.symmetric(horizontal: 3 * unit) : EdgeInsets.only(bottom: itemGap ?? 4 * unit),
       child: Material(
         color: on ? _activeBackground : Colors.transparent,
         borderRadius: BorderRadius.circular(22 * unit),
@@ -198,8 +241,11 @@ class MenuRail extends StatelessWidget {
           key: ValueKey('menu_${item.name}'),
           borderRadius: BorderRadius.circular(22 * unit),
           onTap: () => onSelect(item),
-          child: SizedBox(
-            width: (menuRailWidth - 24) * unit,
+          child: Container(
+            width: horizontal ? null : (width - 24) * unit,
+            // never smaller than a finger: 44 points
+            constraints: const BoxConstraints(minHeight: 44),
+            alignment: Alignment.center,
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 9 * unit),
               child: Column(
@@ -210,9 +256,13 @@ class MenuRail extends StatelessWidget {
                   else
                     Icon(menuItemIcon(item), color: color, size: 46 * unit),
                   SizedBox(height: 6 * unit),
-                  Text(
-                    menuItemLabel(item),
-                    style: TextStyle(color: color, fontSize: 20 * unit, fontWeight: FontWeight.w600, height: 1.0),
+                  // a narrow tab shrinks a long name rather than cutting it
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      menuItemLabel(item),
+                      style: TextStyle(color: color, fontSize: 20 * unit, fontWeight: FontWeight.w600, height: 1.0),
+                    ),
                   ),
                   if (badge != null) ...[
                     SizedBox(height: 4 * unit),

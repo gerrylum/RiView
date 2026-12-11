@@ -2,9 +2,11 @@
 // navd's route, the truck (comma GPS) and the destination. Heading up while it follows the truck
 // (Gerry 2026-11-05); dragging stops following until the recentre button
 
+import 'dart:math' show max;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:opview/selfdrive/ui/shell/app_shell.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/nav/mapbox.dart';
 
@@ -169,6 +171,14 @@ class NavMapState extends State<NavMap> {
     final me = _me;
     final dest = _dest;
     final route = [for (final (lat, lon) in st.navRoute) LatLng(lat, lon)];
+    // a short map (a phone held upright, while searching): only Recentre, as in Apple Maps;
+    // pinching zooms
+    return LayoutBuilder(
+        builder: (context, c) => _stack(u, me, dest, route,
+            short: c.maxHeight < 300, land: c.maxWidth > c.maxHeight && isPhoneScreen(MediaQuery.sizeOf(context))));
+  }
+
+  Widget _stack(double u, LatLng? me, LatLng? dest, List<LatLng> route, {required bool short, required bool land}) {
     return Stack(fit: StackFit.expand, children: [
       ColoredBox(
         color: const Color(0xFF1B1D20),
@@ -238,10 +248,15 @@ class NavMapState extends State<NavMap> {
       ),
       if (!widget.tiles)
         Center(
-          child: Text(
-            'No map: add a Mapbox token in Settings › Navigation',
-            key: const ValueKey('navNoKey'),
-            style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 20 * u),
+          child: Padding(
+            // clear of the buttons down the right
+            padding: EdgeInsets.symmetric(horizontal: max(72 * u, 44) + 32),
+            child: Text(
+              'No map: add a Mapbox token in Settings › Navigation',
+              key: const ValueKey('navNoKey'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 20 * u),
+            ),
           ),
         ),
       if (me == null)
@@ -257,13 +272,15 @@ class NavMapState extends State<NavMap> {
         ),
       if (widget.interactive)
         Positioned(
-          right: 20 * u,
-          bottom: 40 * u,
+          right: land ? 16 : (short ? 12 : 20 * u),
+          bottom: land ? 16 : (short ? 28 : 40 * u),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            _button(Icons.add, () => zoomBy(1), 'navZoomIn'),
-            SizedBox(height: 12 * u),
-            _button(Icons.remove, () => zoomBy(-1), 'navZoomOut'),
-            SizedBox(height: 12 * u),
+            if (!short) ...[
+              _button(Icons.add, () => zoomBy(1), 'navZoomIn'),
+              SizedBox(height: 12 * u),
+              _button(Icons.remove, () => zoomBy(-1), 'navZoomOut'),
+              SizedBox(height: 12 * u),
+            ],
             _button(following ? Icons.navigation : Icons.my_location, recentre, 'navRecentre'),
           ]),
         ),
@@ -279,7 +296,8 @@ class NavMapState extends State<NavMap> {
         key: ValueKey(key),
         onTap: onTap,
         borderRadius: BorderRadius.circular(16 * u),
-        child: SizedBox(width: 72 * u, height: 72 * u, child: Icon(icon, color: Colors.white, size: 38 * u)),
+        // never under the 44 pt a finger needs, on a phone
+        child: SizedBox(width: max(72 * u, 44), height: max(72 * u, 44), child: Icon(icon, color: Colors.white, size: max(38 * u, 24))),
       ),
     );
   }

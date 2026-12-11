@@ -3,17 +3,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'app.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // head units, the EVPlay and tablets stay landscape, like the real thing; a phone turns either way
-  final display = WidgetsBinding.instance.platformDispatcher.displays.first;
-  SystemChrome.setPreferredOrientations(isPhoneScreen(display.size / display.devicePixelRatio)
-      ? DeviceOrientation.values
-      : [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  applyOrientations();
 
   // immersive fullscreen — no status bar, no nav bar
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);

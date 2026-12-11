@@ -2,6 +2,7 @@
 // dark theme, single screen, no navigation needed
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/selfdrive/ui/shell/app_shell.dart';
@@ -18,6 +19,19 @@ class OpviewApp extends StatefulWidget {
 
   @override
   State<OpviewApp> createState() => _OpviewAppState();
+}
+
+bool? _phoneOrientations;
+
+/// head units, the EVPlay and tablets stay landscape, like the real thing; a phone turns either
+/// way. Again on every screen change: a foldable opened or closed is another screen
+void applyOrientations() {
+  final display = WidgetsBinding.instance.platformDispatcher.displays.first;
+  final phone = isPhoneScreen(display.size / display.devicePixelRatio);
+  if (phone == _phoneOrientations) return;
+  _phoneOrientations = phone;
+  SystemChrome.setPreferredOrientations(
+      phone ? DeviceOrientation.values : [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
 }
 
 class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
@@ -89,6 +103,9 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
 
   void _applyForeground() =>
       _recorder.setForeground(_appState == AppLifecycleState.resumed && !pipMode.value);
+
+  @override
+  void didChangeMetrics() => applyOrientations();
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {

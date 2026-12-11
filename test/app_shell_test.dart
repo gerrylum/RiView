@@ -57,10 +57,11 @@ void main() {
   });
 
   test('phones turn and have no Exit; head units, the EVPlay and tablets do not', () {
-    for (final s in const [Size(393, 852), Size(852, 393), Size(430, 932), Size(412, 915)]) {
+    // the last two: a foldable's inner screen (iPhone Duo, Galaxy Z Fold 8), either way up
+    for (final s in const [Size(393, 852), Size(852, 393), Size(430, 932), Size(412, 915), Size(669, 951), Size(933, 704)]) {
       expect(isPhoneScreen(s), isTrue, reason: '$s');
     }
-    for (final s in const [Size(944, 555), Size(1024, 600), Size(1280, 480), Size(1920, 720), Size(1024, 768)]) {
+    for (final s in const [Size(944, 555), Size(1024, 600), Size(1280, 480), Size(1920, 720), Size(1024, 768), Size(744, 1133)]) {
       expect(isPhoneScreen(s), isFalse, reason: '$s');
     }
   });

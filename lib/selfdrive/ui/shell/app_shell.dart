@@ -47,10 +47,13 @@ const phoneTabUnit = 26 / 46;
 /// the smallest mockup pixel a phone gets: menu entries stay at least 44 points tall when it is turned sideways
 const phoneMinUnit = 0.5;
 
-/// a phone, either way up: on web the UA string is authoritative (handles large-screen phones
-/// like the iPhone Duo inner display); on native, screen size is reliable
+/// a phone, either way up: it may turn upright, and has no Exit. On the web the browser saying
+/// iPhone or Android phone settles it; otherwise screen size (logical pixels): a foldable's inner
+/// screen (iPhone Duo 669x951, Galaxy Z Fold 8 about 704x933) is nearly square, while head units
+/// are wide (944x555 the smallest, 1.7 to 1) and they, the EVPlay and tablets stay landscape
 bool isPhoneScreen(Size size) =>
-    isPhoneUserAgent() || (size.shortestSide < 500 && size.longestSide < 1024);
+    isPhoneUserAgent() ||
+    (size.longestSide < 1024 && (size.shortestSide < 500 || size.longestSide < 1.5 * size.shortestSide));
 
 /// upright, the driving view is this shape (the camera is cropped at the sides, as when wide)
 const portraitRoadAspect = 4 / 3;

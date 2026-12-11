@@ -4,6 +4,12 @@ DESIGN.md
 .claude/
 /out/
 test/golden/goldens/failures/
+test/golden/failures/
+
+# Local dev tools (not part of the app)
+pwa-screenshots/
+serve.py
+screenshot.mjs
 
 # Miscellaneous
 *.class

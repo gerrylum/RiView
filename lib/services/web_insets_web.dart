@@ -3,6 +3,14 @@ import 'dart:js_interop_unsafe';
 
 import 'package:flutter/widgets.dart';
 
+/// true when the browser's UA string identifies a phone (iPhone or Android phone)
+bool isPhoneUserAgent() {
+  final ua = (globalContext.getProperty('navigator'.toJS) as JSObject)
+      .getProperty('userAgent'.toJS)
+      .toString();
+  return ua.contains('iPhone') || (ua.contains('Android') && ua.contains('Mobile'));
+}
+
 /// ticks when the page says the safe area moved (the phone turned): iOS reports the turn after
 /// the resize Flutter rebuilds on
 final Listenable webSafeAreaChanged = () {

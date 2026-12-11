@@ -23,6 +23,7 @@ import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/nav/shared_place.dart';
 import 'package:opview/services/recorder/recorder.dart';
 import 'package:opview/services/updater.dart';
+import 'package:opview/services/web_insets.dart';
 
 const shellRefWidth = 1920.0;
 const shellRefHeight = 1000.0;
@@ -46,9 +47,10 @@ const phoneTabUnit = 26 / 46;
 /// the smallest mockup pixel a phone gets: menu entries stay at least 44 points tall when it is turned sideways
 const phoneMinUnit = 0.5;
 
-/// a phone, either way up (logical pixels): it may turn upright, and has no Exit. Head units
-/// (944x555 the smallest), the EVPlay and tablets are bigger and stay landscape
-bool isPhoneScreen(Size size) => size.shortestSide < 500 && size.longestSide < 1024;
+/// a phone, either way up: on web the UA string is authoritative (handles large-screen phones
+/// like the iPhone Duo inner display); on native, screen size is reliable
+bool isPhoneScreen(Size size) =>
+    isPhoneUserAgent() || (size.shortestSide < 500 && size.longestSide < 1024);
 
 /// upright, the driving view is this shape (the camera is cropped at the sides, as when wide)
 const portraitRoadAspect = 4 / 3;
@@ -395,7 +397,10 @@ class _AppShellState extends State<AppShell> {
                                   crossAxisAlignment: CrossAxisAlignment.stretch,
                                   children: [
                                     if (!videoOnly) const SizedBox(height: 8),
-                                    ClipRRect(borderRadius: BorderRadius.circular(20), child: SizedBox(height: cameraHeight, child: road)),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(enhancedCornerRadius * enhancedUnit(Size(w, cameraHeight))),
+                                      child: SizedBox(height: cameraHeight, child: road),
+                                    ),
                                     if (!videoOnly) ...[
                                       if (statusShown) ...[
                                         const SizedBox(height: 12),

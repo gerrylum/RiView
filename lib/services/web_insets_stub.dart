@@ -1,5 +1,8 @@
 import 'package:flutter/widgets.dart';
 
+/// not on the web: use screen size instead
+bool isPhoneUserAgent() => false;
+
 /// not on the web: Flutter's own safe area stands
 EdgeInsets? webSafeArea() => null;
 

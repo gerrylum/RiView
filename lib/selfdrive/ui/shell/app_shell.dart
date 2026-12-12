@@ -39,7 +39,8 @@ double shellUnit(Size size) =>
     size.height > size.width ? size.width / shellPortraitRefWidth : min(size.width / shellRefWidth, size.height / shellRefHeight);
 
 /// a phone's menu column is narrower: beside the Dynamic Island's margin, the full width is too much
-const phoneRailWidth = 124.0;
+/// (70 pt: room for an 11 pt "last 1:00" under Record)
+const phoneRailWidth = 140.0;
 
 /// the upright tab bar's scale: the rail's 46 px icons become iOS's 26 pt
 const phoneTabUnit = 26 / 46;
@@ -345,7 +346,8 @@ class _AppShellState extends State<AppShell> {
             record: recordBadge(r),
             showExit: !phone,
             width: phone ? phoneRailWidth : menuRailWidth,
-            itemGap: phone && !upright ? 12 : null,
+            itemGap: phone && !upright ? 8 : null,
+            phone: phone,
             horizontal: upright,
             bottomInset: homeBar,
             onSelect: (item) => _onMenu(context, item));
@@ -359,6 +361,7 @@ class _AppShellState extends State<AppShell> {
           currentHost: widget.currentHost,
           settings: settings,
           details: settings.detailsOpen && !upright,
+          phone: phone,
           onOpenSettings: _openSettings,
           mapTiles: widget.mapTiles,
         );
@@ -467,6 +470,7 @@ class _AppShellState extends State<AppShell> {
                   unit: unit,
                   onDetails: _page == null ? toggleDetails : null,
                   detailsOn: settings.detailsOpen,
+                  phone: phone,
                 )
               // the status bar hidden: Details keeps its place on the Road screen
               else if (!upright && _page == null && !videoOnly)
@@ -474,7 +478,7 @@ class _AppShellState extends State<AppShell> {
                   color: shellBarColor,
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                   alignment: Alignment.centerLeft,
-                  child: DetailsButton(on: settings.detailsOpen, onTap: toggleDetails, unit: unit),
+                  child: DetailsButton(on: settings.detailsOpen, onTap: toggleDetails, unit: unit, phone: phone),
                 ),
             ],
           ),

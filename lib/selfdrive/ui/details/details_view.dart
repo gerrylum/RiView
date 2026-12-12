@@ -66,7 +66,11 @@ class DetailsView extends StatelessWidget {
   /// under the other (a phone's Road screen, which shows the camera itself)
   final Widget? cameraWindow;
 
-  const DetailsView({super.key, required this.uiState, this.cameraWindow});
+  /// a phone sideways: the condensed cards beside the camera window, in iOS points (the mockup's
+  /// cards scaled to a phone's camera area read at 5 to 9 pt)
+  final bool phone;
+
+  const DetailsView({super.key, required this.uiState, this.cameraWindow, this.phone = false});
 
   @override
   Widget build(BuildContext context) {
@@ -79,6 +83,22 @@ class DetailsView extends StatelessWidget {
         );
       }
       final upright = c.maxHeight > c.maxWidth;
+      if (phone && !upright) {
+        final w = c.maxWidth * 0.45;
+        return Container(
+          key: const ValueKey('detailsView'),
+          color: const Color(0xFF0E0F10),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: ThrottledByVersion(state: uiState, builder: (_) => _Cards(st: uiState, u: 1, camera: null).compact())),
+            const SizedBox(width: 12),
+            ClipRRect(
+              key: const ValueKey('detailsCamera'),
+              borderRadius: BorderRadius.circular(16),
+              child: SizedBox(width: w, height: w * 9 / 16, child: camera),
+            ),
+          ]),
+        );
+      }
       final u = detailsUnit(c.biggest);
       final cards = ThrottledByVersion(
         state: uiState,
@@ -198,7 +218,8 @@ class _Cards extends StatelessWidget {
       _row('LEAD', [
         if (lead != null) (st.leadRadarRecent ? 'RADAR' : 'VISION', _blue),
       ], [
-        _fig('DISTANCE', distanceUnit.isEmpty ? distance : '$distance $distanceUnit', color: warn),
+        // DISTANCE is cut off in a row of four figures on a phone held upright
+        _fig('DIST', distanceUnit.isEmpty ? distance : '$distance $distanceUnit', color: warn),
         _fig('GAP', gap == null ? enhancedNoLeadValue : '${gap.toStringAsFixed(1)} s', color: warn),
         _fig('CLOSING', lead == null ? enhancedNoLeadValue : formatLeadRelSpeed(vRel, st.speedConv, st.isMetric ? 'km/h' : 'mph'),
             color: lead == null ? _dim : Colors.white),
@@ -226,7 +247,7 @@ class _Cards extends StatelessWidget {
 
   /// a card as one row: the title (and its tags) in a column on the left, the figures across
   Widget _row(String title, List<(String, Color)> tags, List<Widget> figures) {
-    const label = TextStyle(color: Color(0xFFCFCFCF), fontSize: 13, fontWeight: FontWeight.w700, letterSpacing: 0.6, height: 1.0);
+    const label = TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600, height: 1.0);
     return Container(
       key: ValueKey('detailsCard_$title'),
       height: 62,
@@ -234,15 +255,15 @@ class _Cards extends StatelessWidget {
       decoration: BoxDecoration(color: _cardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: _cardEdge)),
       child: Row(children: [
         SizedBox(
-          width: 84,
+          width: 80,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(title, style: label),
+            Text(title[0] + title.substring(1).toLowerCase(), maxLines: 1, style: label),
             for (final (text, color) in tags.take(1)) ...[
               const SizedBox(height: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                 decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
-                child: Text(text, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.4, height: 1.0)),
+                child: Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4, height: 1.0)),
               ),
             ],
           ]),
@@ -251,7 +272,7 @@ class _Cards extends StatelessWidget {
         // further tags (a signal, a blind spot): flagged after the figures
         for (final (text, color) in tags.skip(1)) ...[
           const SizedBox(width: 6),
-          Text(text, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w700, height: 1.0)),
+          Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700, height: 1.0)),
         ],
       ]),
     );

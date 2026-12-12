@@ -43,6 +43,9 @@ class AugmentedRoadView extends StatefulWidget {
   // the Details screen: the comma's figures in cards, the camera in a small window
   final bool details;
 
+  /// a phone (AppShell's isPhoneScreen): Details as the condensed cards, and captions at least 13 pt
+  final bool phone;
+
   /// the connecting screen's Settings: opens the Settings page (AppShell); without it, Settings
   /// opens over the whole screen
   final VoidCallback? onOpenSettings;
@@ -67,6 +70,7 @@ class AugmentedRoadView extends StatefulWidget {
     this.currentHost,
     this.pip = false,
     this.details = false,
+    this.phone = false,
     this.onOpenSettings,
     this.mapTiles = true,
     this.videoOverride,
@@ -116,6 +120,7 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
               if (widget.details)
                 DetailsView(
                   uiState: widget.uiState,
+                  phone: widget.phone,
                   cameraWindow: PipLayout(
                     uiState: widget.uiState,
                     speedLimitDisplay: speedLimitDisplay,
@@ -182,7 +187,9 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                           Text(
                             'RiView $opviewBuild',
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: const Color(0x66FFFFFF), fontSize: 18 * textScale),
+                            style: widget.phone
+                                ? TextStyle(color: const Color(0xA6FFFFFF), fontSize: max(18 * textScale, 13))
+                                : TextStyle(color: const Color(0x66FFFFFF), fontSize: 18 * textScale),
                           ),
                           if (widget.uiState.connectionLog.isNotEmpty) ...[
                             SizedBox(height: compact ? 8 : 16),
@@ -438,9 +445,10 @@ class _ConnectionLogState extends State<ConnectionLog> {
             child: Text('CONNECTION LOG',
                 style: TextStyle(color: Color(0x80FFFFFF), fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
           ),
-          // 44 pt to tap; a tick for a moment once copied
+          // 44 pt to tap (inside the padded 48 pt tap target, so nothing moves); a tick for a moment once copied
           IconButton(
             key: const ValueKey('connectionLogCopy'),
+            style: IconButton.styleFrom(minimumSize: const Size.square(44)),
             tooltip: 'Copy the log',
             onPressed: _copy,
             icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded,

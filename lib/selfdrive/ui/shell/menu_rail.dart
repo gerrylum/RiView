@@ -151,6 +151,9 @@ class MenuRail extends StatelessWidget {
   /// the room under each entry in the column, in points; null: 4 mockup pixels
   final double? itemGap;
 
+  /// a phone, either way up: iOS tab bar type (11 pt labels, notes at least 11 pt) rather than the mockup's
+  final bool phone;
+
   const MenuRail({
     super.key,
     required this.unit,
@@ -163,7 +166,11 @@ class MenuRail extends StatelessWidget {
     this.bottomInset = 0,
     this.width = menuRailWidth,
     this.itemGap,
+    this.phone = false,
   });
+
+  /// a text size: the mockup's scaled, or on a phone at least 11 pt (the mockup's 17 px note is 11)
+  double _text(double size) => phone ? max(11, size * 11 / 17) : size * unit;
 
   List<MenuItem> get _pages => [
         MenuItem.road,
@@ -252,7 +259,7 @@ class MenuRail extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     child: Text(
                       menuItemLabel(item),
-                      style: TextStyle(color: color, fontSize: 20 * unit, fontWeight: FontWeight.w600, height: 1.0),
+                      style: TextStyle(color: color, fontSize: phone ? 11 : 20 * unit, fontWeight: FontWeight.w600, height: 1.0),
                     ),
                   ),
                   if (badge != null) ...[
@@ -270,7 +277,7 @@ class MenuRail extends StatelessWidget {
 
   Widget _badge(RecordBadge badge) {
     TextStyle style(Color c, double size, FontWeight w) =>
-        TextStyle(color: c, fontSize: size * unit, fontWeight: w, height: 1.0, fontFeatures: const [FontFeature.tabularFigures()]);
+        TextStyle(color: c, fontSize: _text(size), fontWeight: w, height: 1.0, fontFeatures: const [FontFeature.tabularFigures()]);
     final lines = switch (badge) {
       BufferBadge(:final length) => <Widget>[
           Row(mainAxisSize: MainAxisSize.min, children: [

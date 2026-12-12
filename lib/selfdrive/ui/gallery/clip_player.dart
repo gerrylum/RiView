@@ -13,7 +13,7 @@ import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/recorder/drive_data.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
-import 'package:opview/selfdrive/ui/gallery/gallery_view.dart' show formatClipDate, galleryButton;
+import 'package:opview/selfdrive/ui/gallery/gallery_view.dart' show formatClipDate, galleryButton, galleryFont;
 import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/services/recorder/clip_export.dart';
@@ -209,6 +209,9 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
     return x == null ? button() : ListenableBuilder(listenable: x, builder: (context, _) => button());
   }
 
+  bool get _phone => isPhoneScreen(MediaQuery.sizeOf(context));
+  double _font(double px) => galleryFont(px, widget.unit, _phone);
+
   Duration get _length => _p.ready && _p.duration > Duration.zero ? _p.duration : widget.clip.duration;
 
   /// the video, its own shape (or the overlay's 16:9); a tap plays or pauses
@@ -223,7 +226,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
             child: Stack(fit: StackFit.expand, children: [
               Container(color: Colors.black, child: _video()),
               if (_error != null)
-                Center(child: Text(_error!, style: TextStyle(color: Colors.white70, fontSize: 24 * u)))
+                Center(child: Text(_error!, style: TextStyle(color: Colors.white70, fontSize: _font(24))))
               else if (!_p.playing)
                 Center(
                   child: Container(
@@ -247,7 +250,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
       SizedBox(
         width: 100 * u,
         child: Text(formatRecordingTime(_p.position),
-            style: TextStyle(color: Colors.white, fontSize: 24 * u, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()])),
+            style: TextStyle(color: Colors.white, fontSize: _font(24), fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()])),
       ),
       Expanded(
         child: LayoutBuilder(builder: (context, c) {
@@ -262,7 +265,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
             onTapDown: (d) => seek(d.localPosition.dx),
             onHorizontalDragUpdate: (d) => seek(d.localPosition.dx),
             child: SizedBox(
-              height: 40 * u,
+              height: _phone ? 44 : 40 * u,
               child: CustomPaint(
                 painter: ScrubberPainter(
                   position: _p.position,
@@ -277,7 +280,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
         }),
       ),
       SizedBox(width: 20 * u),
-      Text(formatRecordingTime(_length), style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 24 * u)),
+      Text(formatRecordingTime(_length), style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: _font(24))),
     ]);
   }
 
@@ -293,7 +296,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
         Row(mainAxisSize: MainAxisSize.min, children: [
           Container(width: 8 * u, height: 18 * u, color: c),
           SizedBox(width: 8 * u),
-          Text(t, style: TextStyle(color: const Color(0xFF9A9A9A), fontSize: 20 * u)),
+          Text(t, style: TextStyle(color: const Color(0xFF9A9A9A), fontSize: _font(20))),
         ]),
     ]);
   }
@@ -362,21 +365,33 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
         children: [
           Row(children: [
             galleryButton(u, '‹ Gallery', widget.onBack, key: const ValueKey('clipBack'), tall: side),
-            SizedBox(width: 16 * u),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            SizedBox(width: side ? 12 : 16 * u),
+            // a phone: the date over its length and size, so neither has to shrink to fit
+            if (side)
+              Flexible(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(formatClipDate(clip.start, DateTime.now()),
-                      style: TextStyle(color: Colors.white, fontSize: 30 * u, fontWeight: FontWeight.bold, height: 1.0)),
-                  SizedBox(width: 14 * u),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600, height: 1.0)),
+                  const SizedBox(height: 4),
                   Text('${formatRecordingTime(clip.duration)} · ${formatBytes(clip.bytes)}',
-                      style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 22 * u, height: 1.0)),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF8C8C8C), fontSize: 13, height: 1.0)),
                 ]),
+              )
+            else
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                    Text(formatClipDate(clip.start, DateTime.now()),
+                        style: TextStyle(color: Colors.white, fontSize: 30 * u, fontWeight: FontWeight.bold, height: 1.0)),
+                    SizedBox(width: 14 * u),
+                    Text('${formatRecordingTime(clip.duration)} · ${formatBytes(clip.bytes)}',
+                        style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 22 * u, height: 1.0)),
+                  ]),
+                ),
               ),
-            ),
-            SizedBox(width: 16 * u),
+            SizedBox(width: side ? 12 : 16 * u),
             Flexible(
               flex: 2,
               child: FittedBox(
@@ -388,17 +403,17 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
                       setState(() => _overlay = !_overlay);
                       _changed();
                     }, key: const ValueKey('clipOverlayToggle'), color: _overlay ? null : const Color(0xFF9A9A9A), tall: side),
-                    SizedBox(width: 12 * u),
+                    SizedBox(width: side ? 8 : 12 * u),
                   ],
                   galleryButton(u, clip.starred ? '★ Starred' : '☆ Star', () => widget.onStar(!clip.starred),
                       key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null, tall: side),
-                  SizedBox(width: 12 * u),
+                  SizedBox(width: side ? 8 : 12 * u),
                   _exportButton(u, tall: side),
                   if (widget.onShare != null) ...[
-                    SizedBox(width: 12 * u),
+                    SizedBox(width: side ? 8 : 12 * u),
                     galleryButton(u, 'Share…', widget.onShare!, key: const ValueKey('clipShare'), color: Colors.white, fill: _shareBlue, tall: side),
                   ],
-                  SizedBox(width: 12 * u),
+                  SizedBox(width: side ? 8 : 12 * u),
                   galleryButton(u, 'Delete', widget.onDelete, key: const ValueKey('clipDelete'), tall: side),
                 ]),
               ),
@@ -408,7 +423,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
           Expanded(child: Center(child: _videoBox(u))),
           SizedBox(height: side ? 8 : 14 * u),
           _scrubberRow(u),
-          SizedBox(height: 8 * u),
+          SizedBox(height: side ? 8 : 8 * u),
           _legend(u),
         ],
       ),

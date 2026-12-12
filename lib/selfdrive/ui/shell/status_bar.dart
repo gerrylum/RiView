@@ -21,6 +21,9 @@ const _good = Color(0xFF3ADB6D);
 const _warn = Color(0xFFFF9A3C);
 const _noValue = '–';
 
+/// a phone's caps label over a figure (the upright grid, and the bar sideways): 11 pt
+const _capsLabel = TextStyle(color: _labelColor, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5, height: 1.0);
+
 /// the figures in the bar, left to right, as (label, value, colour)
 List<(String, String, Color)> statusBarFigures(UIState st) {
   final seen = st.deviceSeen;
@@ -45,6 +48,9 @@ class StatusBar extends StatelessWidget {
   final VoidCallback? onDetails;
   final bool detailsOn;
 
+  /// a phone sideways: in iOS points, as the upright grid (11 pt labels over 20 pt figures), one row
+  final bool phone;
+
   const StatusBar({
     super.key,
     required this.uiState,
@@ -52,12 +58,13 @@ class StatusBar extends StatelessWidget {
     required this.unit,
     this.onDetails,
     this.detailsOn = false,
+    this.phone = false,
   });
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
         // too narrow for one row: two rows of four
-        final twoRows = c.maxWidth < 1200 * unit;
+        final twoRows = !phone && c.maxWidth < 1200 * unit;
         return _bar(twoRows);
       });
 
@@ -74,7 +81,20 @@ class StatusBar extends StatelessWidget {
         state: uiState,
         builder: (_) {
           final figures = statusBarFigures(uiState);
-          final cells = <Widget>[
+          final cells = phone
+              ? <Widget>[
+                  _stacked('TIME', ClockText(
+                    key: const ValueKey('statusBarClock'),
+                    mode: clockMode,
+                    style: StatusGrid._value,
+                    suffixStyle: StatusGrid._suffix,
+                    suffixGap: 2,
+                  )),
+                  for (final (label, v, color) in figures.take(3)) _stacked(label, Text(v, style: StatusGrid._value.copyWith(color: color))),
+                  _stacked('WI-FI', StatusGrid._signal(networkBars(uiState.networkStrength)), key: const ValueKey('statusBarWifi')),
+                  for (final (label, v, color) in figures.skip(3)) _stacked(label, Text(v, style: StatusGrid._value.copyWith(color: color))),
+                ]
+              : <Widget>[
             ClockText(
               key: const ValueKey('statusBarClock'),
               mode: clockMode,
@@ -108,9 +128,9 @@ class StatusBar extends StatelessWidget {
               maintainSize: true,
               maintainAnimation: true,
               maintainState: true,
-              child: DetailsButton(on: detailsOn, onTap: details ?? () {}, unit: unit),
+              child: DetailsButton(on: detailsOn, onTap: details ?? () {}, unit: unit, phone: phone),
             ),
-            SizedBox(width: 12 * unit),
+            SizedBox(width: phone ? 8 : 12 * unit),
             _divider(),
             Expanded(child: rows),
           ]);
@@ -119,7 +139,14 @@ class StatusBar extends StatelessWidget {
     );
   }
 
-  Widget _divider() => Container(width: 1, height: 34 * unit, color: const Color(0x1FFFFFFF));
+  Widget _divider() => Container(width: 1, height: phone ? 32 : 34 * unit, color: const Color(0x1FFFFFFF));
+
+  Widget _stacked(String label, Widget value, {Key? key}) => Column(
+        key: key,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [Text(label, maxLines: 1, style: _capsLabel), const SizedBox(height: 4), value],
+      );
 
   Widget _figure(String label, String value, Color color) {
     return Row(
@@ -186,7 +213,10 @@ class DetailsButton extends StatelessWidget {
   final VoidCallback onTap;
   final double unit;
 
-  const DetailsButton({super.key, required this.on, required this.onTap, required this.unit});
+  /// a phone: in iOS points, as the upright Details row (a 15 pt label)
+  final bool phone;
+
+  const DetailsButton({super.key, required this.on, required this.onTap, required this.unit, this.phone = false});
 
   @override
   Widget build(BuildContext context) {
@@ -201,12 +231,12 @@ class DetailsButton extends StatelessWidget {
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
-          padding: EdgeInsets.symmetric(horizontal: 18 * unit),
+          padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 18 * unit),
           // as wide as its label: it sits on the left, not across the screen
           child: Align(widthFactor: 1, child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.insights, color: color, size: 30 * unit),
-            SizedBox(width: 10 * unit),
-            Text('Details', style: TextStyle(color: color, fontSize: 24 * unit, fontWeight: FontWeight.w600, height: 1.0)),
+            Icon(Icons.insights, color: color, size: phone ? 20 : 30 * unit),
+            SizedBox(width: phone ? 8 : 10 * unit),
+            Text('Details', style: TextStyle(color: color, fontSize: phone ? 15 : 24 * unit, fontWeight: FontWeight.w600, height: 1.0)),
           ])),
         ),
       ),
@@ -224,6 +254,7 @@ class StatusGrid extends StatelessWidget {
 
   static const _value = TextStyle(
       color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600, height: 1.0, fontFeatures: [FontFeature.tabularFigures()]);
+  static const _suffix = TextStyle(color: Color(0xFFA6A6A6), fontSize: 11, fontWeight: FontWeight.w600, height: 1.0);
 
   @override
   Widget build(BuildContext context) {
@@ -239,7 +270,7 @@ class StatusGrid extends StatelessWidget {
               key: const ValueKey('statusBarClock'),
               mode: clockMode,
               style: _value,
-              suffixStyle: const TextStyle(color: Color(0xFFA6A6A6), fontSize: 11, fontWeight: FontWeight.w600, height: 1.0),
+              suffixStyle: _suffix,
               suffixGap: 2,
             )
           ),
@@ -253,9 +284,7 @@ class StatusGrid extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(color: const Color(0xFF16171A), borderRadius: BorderRadius.circular(12)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Text(cell.$1,
-                      maxLines: 1,
-                      style: const TextStyle(color: _labelColor, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5, height: 1.0)),
+                  Text(cell.$1, maxLines: 1, style: _capsLabel),
                   const SizedBox(height: 6),
                   FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: cell.$2),
                 ]),
@@ -269,7 +298,7 @@ class StatusGrid extends StatelessWidget {
     );
   }
 
-  Widget _signal(int bars) => Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+  static Widget _signal(int bars) => Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
         for (var i = 0; i < 4; i++) ...[
           if (i > 0) const SizedBox(width: 2),
           Container(

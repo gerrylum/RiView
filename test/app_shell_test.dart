@@ -867,4 +867,30 @@ void main() {
       expect(find.byKey(const ValueKey('statusBar')), findsOneWidget);
     });
   });
+
+  // green exactly while the Details panels are on screen, on every kind of screen
+  for (final (name, w, h) in const [('head unit', 1280.0, 720.0), ('phone sideways', 852.0, 393.0), ('phone upright', 393.0, 852.0)]) {
+    testWidgets('Details button is green only while the panels show: $name', (tester) async {
+      _screen(tester, w, h);
+      final st = _withDevice()..isConnected = true;
+      await tester.pumpWidget(_shell(st, AppSettings()));
+      await tester.pump();
+      bool lit() {
+        final b = find.byType(DetailsButton).hitTestable();
+        return b.evaluate().isNotEmpty ? tester.widget<DetailsButton>(b.first).on : tester.widget<DetailsRow>(find.byType(DetailsRow)).on;
+      }
+      final panels = find.byKey(const ValueKey('detailsView'));
+
+      expect(panels, findsNothing);
+      expect(lit(), isFalse);
+      await tester.tap(find.byKey(const ValueKey('statusDetails')).hitTestable().first);
+      await tester.pump();
+      expect(panels, findsOneWidget);
+      expect(lit(), isTrue);
+      await tester.tap(find.byKey(const ValueKey('statusDetails')).hitTestable().first);
+      await tester.pump();
+      expect(panels, findsNothing);
+      expect(lit(), isFalse);
+    });
+  }
 }

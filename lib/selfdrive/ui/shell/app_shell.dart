@@ -373,6 +373,8 @@ class _AppShellState extends State<AppShell> {
           child: camera,
         );
         void toggleDetails() => settings.setDetailsOpen(!settings.detailsOpen);
+        // green only while Details shows live figures: open, and the comma connected
+        final detailsLive = settings.detailsOpen && uiState.isConnected;
         final main = KeyedSubtree(
           key: _captureKey,
           child: Column(
@@ -413,7 +415,7 @@ class _AppShellState extends State<AppShell> {
                                         StatusGrid(uiState: uiState, clockMode: settings.clockMode),
                                       ],
                                       const SizedBox(height: 12),
-                                      DetailsRow(on: settings.detailsOpen, onTap: toggleDetails),
+                                      DetailsRow(on: detailsLive, onTap: toggleDetails),
                                       const SizedBox(height: 8),
                                       Expanded(child: settings.detailsOpen ? DetailsView(uiState: uiState) : const SizedBox.shrink()),
                                     ],
@@ -469,7 +471,7 @@ class _AppShellState extends State<AppShell> {
                   clockMode: settings.clockMode,
                   unit: unit,
                   onDetails: _page == null ? toggleDetails : null,
-                  detailsOn: settings.detailsOpen,
+                  detailsOn: detailsLive,
                   phone: phone,
                 )
               // the status bar hidden: Details keeps its place on the Road screen
@@ -478,7 +480,7 @@ class _AppShellState extends State<AppShell> {
                   color: shellBarColor,
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                   alignment: Alignment.centerLeft,
-                  child: DetailsButton(on: settings.detailsOpen, onTap: toggleDetails, unit: unit, phone: phone),
+                  child: DetailsButton(on: detailsLive, onTap: toggleDetails, unit: unit, phone: phone),
                 ),
             ],
           ),

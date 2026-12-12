@@ -333,7 +333,7 @@ class _AppShellState extends State<AppShell> {
           ShellPage.navigate => MenuItem.navigate,
           ShellPage.gallery => MenuItem.gallery,
           ShellPage.settings => MenuItem.settings,
-          null => settings.detailsOpen ? MenuItem.details : null,
+          null => null,
         };
         final menu = MenuRail(
             // upright, an iOS tab bar's proportions: 26 pt icons, 11 pt labels
@@ -342,8 +342,6 @@ class _AppShellState extends State<AppShell> {
             roadView: _page == null,
             record: recordBadge(r),
             showExit: !phone,
-            // phones switch Details on the Road screen; sideways that switch is in the status bar, unless it's hidden
-            showDetails: !phone || (!upright && !settings.shows(DriveSection.statusBar)),
             width: phone ? phoneRailWidth : menuRailWidth,
             itemGap: phone && !upright ? 12 : null,
             horizontal: upright,
@@ -456,24 +454,25 @@ class _AppShellState extends State<AppShell> {
                   ),
                 ),
               ),
-              // upright it is under the camera, and pages get the whole height. A phone turned
-              // sideways has its Details switch first on the left
-              // a phone: only under the driving view and Navigate (Settings and Gallery want the
-              // room). Details is always there; from Navigate it goes back to Road with Details on
+              // upright it is under the camera, and pages get the whole height. Sideways, the
+              // Details switch is first on the left, on the Road screen only: its one place, on
+              // every screen size. A phone shows the bar under Road and Navigate only (Settings
+              // and Gallery want the room)
               if (statusShown && !upright && (!phone || _page == null || _page == ShellPage.navigate))
                 StatusBar(
                   uiState: uiState,
                   clockMode: settings.clockMode,
                   unit: unit,
-                  onDetails: !phone
-                      ? null
-                      : _page == null
-                          ? toggleDetails
-                          : () {
-                              _show(null);
-                              settings.setDetailsOpen(true);
-                            },
-                  detailsOn: _page == null && settings.detailsOpen,
+                  onDetails: _page == null ? toggleDetails : null,
+                  detailsOn: settings.detailsOpen,
+                )
+              // the status bar hidden: Details keeps its place on the Road screen
+              else if (!upright && _page == null && !videoOnly)
+                Container(
+                  color: shellBarColor,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  alignment: Alignment.centerLeft,
+                  child: DetailsButton(on: settings.detailsOpen, onTap: toggleDetails, unit: unit),
                 ),
             ],
           ),
@@ -540,14 +539,6 @@ class _AppShellState extends State<AppShell> {
         }
       case MenuItem.exit:
         _confirmExit(context);
-      case MenuItem.details:
-        // a toggle: tap again to go back to the driving view
-        if (_page != null) {
-          _show(null);
-          settings.setDetailsOpen(true);
-        } else {
-          settings.setDetailsOpen(!settings.detailsOpen);
-        }
       case MenuItem.record:
         _record();
       case MenuItem.navigate:

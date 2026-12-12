@@ -1,5 +1,5 @@
 // menu column down the left of the screen: the logo, then Road (the driving view), Navigate,
-// Details, Record, Settings and Gallery, with Exit at the bottom. On a phone held upright it is a
+// Record, Settings and Gallery, with Exit at the bottom (Details is a switch on the Road screen). On a phone held upright it is a
 // row along the bottom instead, without the logo or Exit
 //
 // sizes are in the redesign mockup's pixels (a 1920x1000 screen), scaled by `unit`
@@ -48,7 +48,7 @@ class SavedBadge extends RecordBadge {
 }
 
 /// the menu's entries, top to bottom
-enum MenuItem { road, navigate, details, record, settings, gallery, exit }
+enum MenuItem { road, navigate, record, settings, gallery, exit }
 
 String menuItemLabel(MenuItem item) {
   switch (item) {
@@ -56,8 +56,6 @@ String menuItemLabel(MenuItem item) {
       return 'Road';
     case MenuItem.navigate:
       return 'Navigate';
-    case MenuItem.details:
-      return 'Details';
     case MenuItem.record:
       return 'Record';
     case MenuItem.settings:
@@ -76,8 +74,6 @@ IconData menuItemIcon(MenuItem item) {
       return Icons.straight;
     case MenuItem.navigate:
       return Icons.navigation_outlined;
-    case MenuItem.details:
-      return Icons.insights;
     case MenuItem.record:
       return Icons.radio_button_checked;
     case MenuItem.settings:
@@ -129,7 +125,7 @@ class RoadIconPainter extends CustomPainter {
 class MenuRail extends StatelessWidget {
   final double unit;
 
-  /// the page showing now (or Details), highlighted; null on the plain driving view
+  /// the page showing now, highlighted; null on the plain driving view
   final MenuItem? active;
 
   /// the driving view is showing (plain or Details): Road is highlighted too
@@ -149,9 +145,6 @@ class MenuRail extends StatelessWidget {
   /// room left under the row for the phone's home bar; the row's colour fills it
   final double bottomInset;
 
-  /// Details as an entry; phones leave it out (Road has its own Details switch)
-  final bool showDetails;
-
   /// the column's width in mockup pixels
   final double width;
 
@@ -168,7 +161,6 @@ class MenuRail extends StatelessWidget {
     this.showExit = true,
     this.horizontal = false,
     this.bottomInset = 0,
-    this.showDetails = true,
     this.width = menuRailWidth,
     this.itemGap,
   });
@@ -176,7 +168,6 @@ class MenuRail extends StatelessWidget {
   List<MenuItem> get _pages => [
         MenuItem.road,
         MenuItem.navigate,
-        if (showDetails) MenuItem.details,
         MenuItem.record,
         MenuItem.settings,
         MenuItem.gallery,

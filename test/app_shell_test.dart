@@ -149,16 +149,15 @@ void main() {
       expect(rail().active, isNull);
 
       // Details is the driving view too: Road stays lit with it, and comes back to it
-      await tester.tap(find.byKey(const ValueKey('menu_details')));
+      await tester.tap(find.byKey(const ValueKey('statusDetails')));
       await tester.pump();
-      expect(rail().active, MenuItem.details);
+      expect(rail().active, isNull);
       expect(rail().roadView, isTrue);
       await tester.tap(find.byKey(const ValueKey('menu_navigate')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('menu_road')));
       await tester.pump();
       expect(settings.detailsOpen, isTrue);
-      expect(rail().active, MenuItem.details);
       expect(rail().roadView, isTrue);
       expect(tester.takeException(), isNull);
     });
@@ -185,12 +184,14 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('turning the status bar off gives its space to the camera', (tester) async {
+    testWidgets('turning the status bar off gives its space to the camera, all but the Details switch', (tester) async {
       _screen(tester, 1920, 1000);
       final settings = AppSettings()..hiddenSections.add(DriveSection.statusBar);
       await tester.pumpWidget(_shell(_withDevice(), settings));
       expect(find.byKey(const ValueKey('statusBar')), findsNothing);
-      expect(tester.getRect(find.byType(AugmentedRoadView)).bottom, 1000);
+      final details = tester.getRect(find.byKey(const ValueKey('statusDetails')));
+      expect(tester.getRect(find.byType(AugmentedRoadView)).bottom, details.top - 6);
+      expect(details.bottom, 1000 - 6);
     });
 
     testWidgets('Settings in the menu opens Settings in the camera area; Done goes back', (tester) async {
@@ -513,7 +514,29 @@ void main() {
       }
     });
 
-    group('phone', () {
+      testWidgets('one Details switch at most, on Road only, never in the menu: every screen, page and status setting', (tester) async {
+      for (final (w, h) in const [(1920.0, 1000.0), (1280.0, 480.0), (944.0, 555.0), (393.0, 852.0), (852.0, 393.0), (669.0, 951.0), (951.0, 669.0)]) {
+        for (final status in [true, false]) {
+          _screen(tester, w, h);
+          final settings = AppSettings();
+          await settings.setShows(DriveSection.statusBar, status);
+          await tester.pumpWidget(_shell(_withDevice()..isConnected = true, settings));
+          await tester.pumpAndSettle();
+          final at = '${w}x$h status $status';
+          expect(find.byKey(const ValueKey('statusDetails')), findsOneWidget, reason: 'road $at');
+          expect(find.textContaining('Details'), findsOneWidget, reason: 'road $at');
+          await tester.tap(find.byKey(const ValueKey('menu_settings')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('statusDetails')), findsNothing, reason: 'settings $at');
+          await tester.tap(find.byKey(const ValueKey('menu_road')));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('statusDetails')), findsOneWidget, reason: 'back $at');
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+  group('phone', () {
       testWidgets('upright: header, camera, the figures as a grid, the Details row, the menu along the bottom; one 16 pt margin', (tester) async {
         _screen(tester, 393, 852);
         await tester.pumpWidget(_shell(_withDevice()..isConnected = true, AppSettings()));
@@ -539,8 +562,7 @@ void main() {
         expect(rail.width, 393);
         expect(find.byKey(const ValueKey('menu_exit')), findsNothing);
         // every tab at least 44 points each way
-        expect(find.byKey(const ValueKey('menu_details')), findsNothing);  // the Details row instead
-        for (final i in MenuItem.values.where((i) => i != MenuItem.exit && i != MenuItem.details)) {
+        for (final i in MenuItem.values.where((i) => i != MenuItem.exit)) {
           final tab = tester.getRect(find.byKey(ValueKey('menu_${i.name}')));
           expect(tab.width, greaterThanOrEqualTo(44), reason: i.name);
           expect(tab.height, greaterThanOrEqualTo(44), reason: i.name);
@@ -641,6 +663,18 @@ void main() {
         expect(find.byKey(const ValueKey('settingsPage')), findsOneWidget);
       });
 
+      testWidgets('sideways with the status hidden, Details is still a button under the camera', (tester) async {
+        _screen(tester, 852, 393);
+        final settings = AppSettings();
+        await settings.setShows(DriveSection.statusBar, false);
+        await tester.pumpWidget(_shell(_withDevice()..isConnected = true, settings));
+        expect(find.byKey(const ValueKey('statusBar')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('statusDetails')));
+        await tester.pumpAndSettle();
+        expect(settings.detailsOpen, isTrue);
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('upright with the status hidden, Details is still a button under the camera', (tester) async {
         _screen(tester, 393, 852);
         final settings = AppSettings();
@@ -668,7 +702,7 @@ void main() {
         expect(find.byKey(const ValueKey('detailsView')), findsNothing);
       });
 
-      testWidgets('sideways, the status bar is under Road and Navigate only, and Details always comes back', (tester) async {
+      testWidgets('sideways, the status bar is under Road and Navigate only; Details is on Road only', (tester) async {
         _screen(tester, 852, 393);
         final settings = AppSettings();
         await tester.pumpWidget(MaterialApp(
@@ -691,14 +725,11 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('menu_road')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('statusDetails')), findsOneWidget);
-        // from Navigate, Details goes back to Road with the cards open
         await tester.tap(find.byKey(const ValueKey('menu_navigate')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('navigateView')), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('statusDetails')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('detailsView')), findsOneWidget);
-        expect(find.byKey(const ValueKey('statusDetails')), findsOneWidget);
+        expect(find.byKey(const ValueKey('statusBar')), findsOneWidget);
+        expect(find.byKey(const ValueKey('statusDetails')), findsNothing);
         expect(tester.takeException(), isNull);
       });
 
@@ -718,7 +749,7 @@ void main() {
         expect(tester.getRect(find.byKey(const ValueKey('menuRail'))).left, 0);
         expect(find.byKey(const ValueKey('menu_exit')), findsNothing);
         expect(find.byKey(const ValueKey('menuLogo')), findsOneWidget);
-        for (final i in MenuItem.values.where((i) => i != MenuItem.exit && i != MenuItem.details)) {
+        for (final i in MenuItem.values.where((i) => i != MenuItem.exit)) {
           final tab = tester.getRect(find.byKey(ValueKey('menu_${i.name}')));
           expect(tab.height, greaterThanOrEqualTo(44), reason: i.name);
           expect(tab.bottom, lessThanOrEqualTo(393), reason: i.name);  // no scrolling to reach it

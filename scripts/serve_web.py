@@ -19,6 +19,12 @@ WEBRTCD = "http://127.0.0.1:5001/stream"
 
 
 class Handler(SimpleHTTPRequestHandler):
+  def end_headers(self):
+    # check for a new build on every launch (an unchanged file is a quick 304): without this,
+    # Safari keeps an old main.dart.js for hours after a deploy
+    self.send_header("Cache-Control", "no-cache")
+    super().end_headers()
+
   def do_POST(self):
     if self.path != "/stream":
       self.send_error(404)

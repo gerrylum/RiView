@@ -55,7 +55,7 @@ const drivingViewGroups = <(String, List<DriveSection?>)>[
   ('WHILE NAVIGATING', [DriveSection.turnBanner, DriveSection.miniMap, DriveSection.turnArrows]),
 ];
 
-const _bg = Color(0xFF0B0C0D);
+const _bg = Color(0xFF0E0F10);  // the app's own background (shellBarColor): no frame at the rounded corners
 const _card = Color(0xFF17181A);
 const _label = Color(0xFF8C8C8C);
 const _value = Color(0xFFBFBFBF);

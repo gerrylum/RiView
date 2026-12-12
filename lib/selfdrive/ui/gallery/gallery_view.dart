@@ -254,7 +254,7 @@ class _GalleryViewState extends State<GalleryView> {
         );
     return Container(
       key: const ValueKey('galleryView'),
-      color: const Color(0xFF0B0C0D),
+      color: const Color(0xFF0E0F10),  // the app's own background (shellBarColor)
       // a phone: the screen's 16 pt margin, like the other pages
       padding: narrow ? const EdgeInsets.fromLTRB(16, 12, 16, 0) : side ? const EdgeInsets.fromLTRB(16, 8, 16, 0) : EdgeInsets.fromLTRB(20 * u, 26 * u, 20 * u, 0),
       child: Column(

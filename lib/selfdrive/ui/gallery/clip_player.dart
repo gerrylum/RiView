@@ -305,7 +305,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
     Widget action(Widget b) => Expanded(child: b);
     return Container(
       key: const ValueKey('clipPlayer'),
-      color: const Color(0xFF0B0C0D),
+      color: const Color(0xFF0E0F10),  // the app's own background (shellBarColor)
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
@@ -355,7 +355,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
     final side = isPhoneScreen(MediaQuery.sizeOf(context));
     return Container(
       key: const ValueKey('clipPlayer'),
-      color: const Color(0xFF0B0C0D),
+      color: const Color(0xFF0E0F10),  // the app's own background (shellBarColor)
       padding: side ? const EdgeInsets.fromLTRB(16, 8, 16, 8) : EdgeInsets.all(20 * u),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

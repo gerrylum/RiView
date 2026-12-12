@@ -1,12 +1,12 @@
 {
     "name": "RiView",
     "short_name": "RiView",
-    "start_url": ".",
+    "start_url": "/",
     "display": "fullscreen",
     "background_color": "#000000",
     "theme_color": "#000000",
     "description": "openpilot onroad UI over WebRTC",
-    "orientation": "landscape",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

@@ -13,7 +13,8 @@ import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/recorder/drive_data.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
-import 'package:opview/selfdrive/ui/gallery/gallery_view.dart' show formatClipDate, galleryButton;
+import 'package:opview/selfdrive/ui/gallery/gallery_view.dart' show formatClipDate, galleryButton, galleryFont;
+import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/services/recorder/clip_export.dart';
 import 'package:opview/services/recorder/clip_store.dart';
@@ -191,7 +192,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
   }
 
   /// ⤓ Export, Exporting… 36% while this clip exports, ⤓ In Videos ✓ once it's there
-  Widget _exportButton(double u) {
+  Widget _exportButton(double u, {bool tall = false}) {
     final x = widget.exporter;
     Widget button() {
       final j = x?.job;
@@ -202,42 +203,195 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
               ? '⤓ In Videos ✓'
               : '⤓ Export';
       return galleryButton(u, text, widget.onExport,
-          key: const ValueKey('clipExport'), fill: widget.clip.inVideos || mine ? null : _shareBlue);
+          key: const ValueKey('clipExport'), fill: widget.clip.inVideos || mine ? null : _shareBlue, tall: tall);
     }
 
     return x == null ? button() : ListenableBuilder(listenable: x, builder: (context, _) => button());
   }
 
+  bool get _phone => isPhoneScreen(MediaQuery.sizeOf(context));
+  double _font(double px) => galleryFont(px, widget.unit, _phone);
+
   Duration get _length => _p.ready && _p.duration > Duration.zero ? _p.duration : widget.clip.duration;
+
+  /// the video, its own shape (or the overlay's 16:9); a tap plays or pauses
+  Widget _videoBox(double u) {
+    return AspectRatio(
+        // the overlay is laid out for the head unit's camera area
+        aspectRatio: _replay != null && _overlay ? 16 / 9 : _p.aspectRatio,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14 * u),
+          child: GestureDetector(
+            onTap: () => _p.playing ? _p.pause() : _p.play(),
+            child: Stack(fit: StackFit.expand, children: [
+              Container(color: Colors.black, child: _video()),
+              if (_error != null)
+                Center(child: Text(_error!, style: TextStyle(color: Colors.white70, fontSize: _font(24))))
+              else if (!_p.playing)
+                Center(
+                  child: Container(
+                    key: const ValueKey('clipPlay'),
+                    width: 110 * u,
+                    height: 110 * u,
+                    decoration: const BoxDecoration(color: Color(0x8C000000), shape: BoxShape.circle),
+                    child: Icon(Icons.play_arrow, color: Colors.white, size: 64 * u),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+    );
+  }
+
+  /// the time, the scrubber with the drive's events, the length
+  Widget _scrubberRow(double u) {
+    final clip = widget.clip;
+    return Row(children: [
+      SizedBox(
+        width: 100 * u,
+        child: Text(formatRecordingTime(_p.position),
+            style: TextStyle(color: Colors.white, fontSize: _font(24), fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()])),
+      ),
+      Expanded(
+        child: LayoutBuilder(builder: (context, c) {
+          void seek(double x) {
+            final f = (x / c.maxWidth).clamp(0.0, 1.0);
+            _p.seekTo(_length * f);
+          }
+
+          return GestureDetector(
+            key: const ValueKey('clipScrubber'),
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => seek(d.localPosition.dx),
+            onHorizontalDragUpdate: (d) => seek(d.localPosition.dx),
+            child: SizedBox(
+              height: _phone ? 44 : 40 * u,
+              child: CustomPaint(
+                painter: ScrubberPainter(
+                  position: _p.position,
+                  length: _length,
+                  buffered: clip.buffered,
+                  events: clip.events,
+                  unit: u,
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+      SizedBox(width: 20 * u),
+      Text(formatRecordingTime(_length), style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: _font(24))),
+    ]);
+  }
+
+  /// what the scrubber's colours mean
+  Widget _legend(double u) {
+    return Wrap(spacing: 26 * u, children: [
+      for (final (c, t) in const [
+        (scrubDisengaged, 'disengaged'),
+        (scrubAlert, 'alert'),
+        (scrubEngaged, 'engaged'),
+        (Color(0xFF5A5B5E), 'from before Record'),
+      ])
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 8 * u, height: 18 * u, color: c),
+          SizedBox(width: 8 * u),
+          Text(t, style: TextStyle(color: const Color(0xFF9A9A9A), fontSize: _font(20))),
+        ]),
+    ]);
+  }
+
+  /// a phone held upright, on the 16 pt margin: back above the date, the video at the top with
+  /// the scrubber under it, and the clip's actions as big buttons at the bottom, by the thumb
+  Widget _upright(double u) {
+    final clip = widget.clip;
+    Widget action(Widget b) => Expanded(child: b);
+    return Container(
+      key: const ValueKey('clipPlayer'),
+      color: const Color(0xFF0E0F10),  // the app's own background (shellBarColor)
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          galleryButton(u, '‹ Gallery', widget.onBack, key: const ValueKey('clipBack'), tall: true),
+          const Spacer(),
+          if (_replay != null)
+            galleryButton(u, _overlay ? 'Overlay' : 'Camera only', () {
+              setState(() => _overlay = !_overlay);
+              _changed();
+            }, key: const ValueKey('clipOverlayToggle'), color: _overlay ? null : const Color(0xFF9A9A9A), tall: true),
+        ]),
+        const SizedBox(height: 16),
+        Text(formatClipDate(clip.start, DateTime.now()),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold, height: 1.0)),
+        const SizedBox(height: 6),
+        Text('${formatRecordingTime(clip.duration)} · ${formatBytes(clip.bytes)}',
+            style: const TextStyle(color: Color(0xFF8C8C8C), fontSize: 15, height: 1.0)),
+        const SizedBox(height: 16),
+        _videoBox(u),
+        const SizedBox(height: 12),
+        _scrubberRow(u),
+        const SizedBox(height: 8),
+        _legend(u),
+        const Spacer(),
+        Row(children: [
+          action(galleryButton(u, clip.starred ? '★ Starred' : '☆ Star', () => widget.onStar(!clip.starred),
+              key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null, tall: true)),
+          const SizedBox(width: 8),
+          action(_exportButton(u, tall: true)),
+          if (widget.onShare != null) ...[
+            const SizedBox(width: 8),
+            action(galleryButton(u, 'Share…', widget.onShare!, key: const ValueKey('clipShare'), color: Colors.white, fill: _shareBlue, tall: true)),
+          ],
+          const SizedBox(width: 8),
+          action(galleryButton(u, 'Delete', widget.onDelete, key: const ValueKey('clipDelete'), tall: true)),
+        ]),
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final u = widget.unit;
     final clip = widget.clip;
+    if (MediaQuery.sizeOf(context).width < 1000 * u) return _upright(u);
+    // a phone held sideways: the 16 pt margin and finger-sized buttons
+    final side = isPhoneScreen(MediaQuery.sizeOf(context));
     return Container(
       key: const ValueKey('clipPlayer'),
-      color: const Color(0xFF0B0C0D),
-      padding: EdgeInsets.all(20 * u),
+      color: const Color(0xFF0E0F10),  // the app's own background (shellBarColor)
+      padding: side ? const EdgeInsets.fromLTRB(16, 8, 16, 8) : EdgeInsets.all(20 * u),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            galleryButton(u, '‹ Gallery', widget.onBack, key: const ValueKey('clipBack')),
-            SizedBox(width: 16 * u),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            galleryButton(u, '‹ Gallery', widget.onBack, key: const ValueKey('clipBack'), tall: side),
+            SizedBox(width: side ? 12 : 16 * u),
+            // a phone: the date over its length and size, so neither has to shrink to fit
+            if (side)
+              Flexible(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(formatClipDate(clip.start, DateTime.now()),
-                      style: TextStyle(color: Colors.white, fontSize: 30 * u, fontWeight: FontWeight.bold, height: 1.0)),
-                  SizedBox(width: 14 * u),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600, height: 1.0)),
+                  const SizedBox(height: 4),
                   Text('${formatRecordingTime(clip.duration)} · ${formatBytes(clip.bytes)}',
-                      style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 22 * u, height: 1.0)),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF8C8C8C), fontSize: 13, height: 1.0)),
                 ]),
+              )
+            else
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                    Text(formatClipDate(clip.start, DateTime.now()),
+                        style: TextStyle(color: Colors.white, fontSize: 30 * u, fontWeight: FontWeight.bold, height: 1.0)),
+                    SizedBox(width: 14 * u),
+                    Text('${formatRecordingTime(clip.duration)} · ${formatBytes(clip.bytes)}',
+                        style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 22 * u, height: 1.0)),
+                  ]),
+                ),
               ),
-            ),
-            SizedBox(width: 16 * u),
+            SizedBox(width: side ? 12 : 16 * u),
             Flexible(
               flex: 2,
               child: FittedBox(
@@ -248,104 +402,29 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
                     galleryButton(u, _overlay ? 'Overlay' : 'Camera only', () {
                       setState(() => _overlay = !_overlay);
                       _changed();
-                    }, key: const ValueKey('clipOverlayToggle'), color: _overlay ? null : const Color(0xFF9A9A9A)),
-                    SizedBox(width: 12 * u),
+                    }, key: const ValueKey('clipOverlayToggle'), color: _overlay ? null : const Color(0xFF9A9A9A), tall: side),
+                    SizedBox(width: side ? 8 : 12 * u),
                   ],
                   galleryButton(u, clip.starred ? '★ Starred' : '☆ Star', () => widget.onStar(!clip.starred),
-                      key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null),
-                  SizedBox(width: 12 * u),
-                  _exportButton(u),
+                      key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null, tall: side),
+                  SizedBox(width: side ? 8 : 12 * u),
+                  _exportButton(u, tall: side),
                   if (widget.onShare != null) ...[
-                    SizedBox(width: 12 * u),
-                    galleryButton(u, 'Share…', widget.onShare!, key: const ValueKey('clipShare'), color: Colors.white, fill: _shareBlue),
+                    SizedBox(width: side ? 8 : 12 * u),
+                    galleryButton(u, 'Share…', widget.onShare!, key: const ValueKey('clipShare'), color: Colors.white, fill: _shareBlue, tall: side),
                   ],
-                  SizedBox(width: 12 * u),
-                  galleryButton(u, 'Delete', widget.onDelete, key: const ValueKey('clipDelete')),
+                  SizedBox(width: side ? 8 : 12 * u),
+                  galleryButton(u, 'Delete', widget.onDelete, key: const ValueKey('clipDelete'), tall: side),
                 ]),
               ),
             ),
           ]),
-          SizedBox(height: 14 * u),
-          Expanded(
-            child: Center(
-              child: AspectRatio(
-                // the overlay is laid out for the head unit's camera area
-                aspectRatio: _replay != null && _overlay ? 16 / 9 : _p.aspectRatio,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14 * u),
-                  child: GestureDetector(
-                    onTap: () => _p.playing ? _p.pause() : _p.play(),
-                    child: Stack(fit: StackFit.expand, children: [
-                      Container(color: Colors.black, child: _video()),
-                      if (_error != null)
-                        Center(child: Text(_error!, style: TextStyle(color: Colors.white70, fontSize: 24 * u)))
-                      else if (!_p.playing)
-                        Center(
-                          child: Container(
-                            key: const ValueKey('clipPlay'),
-                            width: 110 * u,
-                            height: 110 * u,
-                            decoration: const BoxDecoration(color: Color(0x8C000000), shape: BoxShape.circle),
-                            child: Icon(Icons.play_arrow, color: Colors.white, size: 64 * u),
-                          ),
-                        ),
-                    ]),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(height: 14 * u),
-          Row(children: [
-            SizedBox(
-              width: 100 * u,
-              child: Text(formatRecordingTime(_p.position),
-                  style: TextStyle(color: Colors.white, fontSize: 24 * u, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()])),
-            ),
-            Expanded(
-              child: LayoutBuilder(builder: (context, c) {
-                void seek(double x) {
-                  final f = (x / c.maxWidth).clamp(0.0, 1.0);
-                  _p.seekTo(_length * f);
-                }
-
-                return GestureDetector(
-                  key: const ValueKey('clipScrubber'),
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (d) => seek(d.localPosition.dx),
-                  onHorizontalDragUpdate: (d) => seek(d.localPosition.dx),
-                  child: SizedBox(
-                    height: 40 * u,
-                    child: CustomPaint(
-                      painter: ScrubberPainter(
-                        position: _p.position,
-                        length: _length,
-                        buffered: clip.buffered,
-                        events: clip.events,
-                        unit: u,
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ),
-            SizedBox(width: 20 * u),
-            Text(formatRecordingTime(_length), style: TextStyle(color: const Color(0xFF8C8C8C), fontSize: 24 * u)),
-          ]),
-          SizedBox(height: 8 * u),
-          Wrap(spacing: 26 * u, children: [
-            for (final (c, t) in const [
-              (scrubDisengaged, 'disengaged'),
-              (scrubAlert, 'alert'),
-              (scrubEngaged, 'engaged'),
-              (Color(0xFF5A5B5E), 'from before Record'),
-            ])
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(width: 8 * u, height: 18 * u, color: c),
-                SizedBox(width: 8 * u),
-                Text(t, style: TextStyle(color: const Color(0xFF9A9A9A), fontSize: 20 * u)),
-              ]),
-          ]),
+          SizedBox(height: side ? 8 : 14 * u),
+          Expanded(child: Center(child: _videoBox(u))),
+          SizedBox(height: side ? 8 : 14 * u),
+          _scrubberRow(u),
+          SizedBox(height: side ? 8 : 8 * u),
+          _legend(u),
         ],
       ),
     );

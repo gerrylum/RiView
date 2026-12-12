@@ -44,8 +44,84 @@
 
   <title>RiView</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    /* a home-screen app on iOS starts one status bar short and doesn't draw the bottom band
+       (WebKit bugs 254868, 301994); a 100vh page makes iOS grow it to the whole screen within
+       a second of launch, and the app follows. github.com/LivingSparks10/ios-pwa-status-bar-gap */
+    @media (display-mode: fullscreen), (display-mode: standalone) { html, body { height: 100vh; } }
+    /* the app draws into #app (flutter_bootstrap.js), which follows the page's size */
+    /* solid: where iOS samples the app for its edge effect (below), it finds the bars' colour */
+    #app { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #0E0F10; }
+    /* measures the safe area (notch, Dynamic Island, home bar) for the app: Flutter reports none
+       when it draws into an element of the page */
+    #insets {
+      position: fixed; visibility: hidden; pointer-events: none;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    /* iOS 26 blurs the top and bottom edges of a home-screen app ("scroll edge effect"), over
+       the tab bar too, unless a fixed box at the edge paints one solid colour (WebKit's
+       FixedContainerEdges). The app is one canvas, so it gets these: the bars' colour, as tall
+       as the safe area, where the app paints that colour anyway. Untouched in a browser tab */
+    .edge { display: none; position: fixed; left: 0; right: 0; background: #0E0F10; pointer-events: none; z-index: 1; }
+    #edgeTop { top: 0; height: env(safe-area-inset-top); }
+    /* upright, a little past the status bar, over the header's plain top padding (8 pt): iOS
+       samples right at the safe area's edge */
+    @media (orientation: portrait) { #edgeTop { height: calc(env(safe-area-inset-top) + 6px); } }
+    #edgeBottom { bottom: 0; height: env(safe-area-inset-bottom); }
+    @media (display-mode: fullscreen), (display-mode: standalone) { .edge { display: block; } }
+    /* the loading screen, until the app's first frame: the icon's ring, a faint green glow
+       spreading from it, the app's near-black around */
+    #splash {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; align-items: center; justify-content: center;
+      background:
+        radial-gradient(circle at 50% 50%, rgba(58, 219, 109, 0.16) 0, rgba(58, 219, 109, 0.05) 120px, rgba(14, 15, 16, 0) 260px),
+        #0E0F10;
+      transition: opacity 0.35s ease;
+    }
+    #splash img { width: 176px; height: 176px; clip-path: circle(37%); animation: splashIn 0.5s ease both; }
+    #splash.done { opacity: 0; pointer-events: none; }
+    @keyframes splashIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { #splash img { animation: none; } #splash { transition: none; } }
+  </style>
+  <script>
+    // [top, right, bottom, left] in CSS pixels, read by lib/services/web_insets_web.dart
+    // Sideways, iOS gives both sides the Dynamic Island's inset; the phone's turn says which side
+    // it is on (90: turned left, the island on the left; 270: on the right). The other side keeps
+    // 16 px, clear of the screen's rounded corner
+    window.riviewInsets = () => {
+      const s = getComputedStyle(document.getElementById('insets'));
+      const v = [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat);
+      const turn = ((((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) % 360) + 360) % 360;
+      if (v[1] > 16 && v[3] > 16 && Math.abs(v[1] - v[3]) < 1) {
+        if (turn === 90) v[1] = 16;
+        if (turn === 270) v[3] = 16;
+      }
+      return v;
+    };
+    // the app reads that again once iOS has finished turning (it reports the turn late)
+    const turned = () => [0, 150, 500].forEach((ms) => setTimeout(() => window.riviewInsetsChanged && window.riviewInsetsChanged(), ms));
+    window.addEventListener('orientationchange', turned);
+    if (screen.orientation) screen.orientation.addEventListener('change', turned);
+  </script>
 </head>
 <body>
+  <div id="app"></div>
+  <div id="insets"></div>
+  <div class="edge" id="edgeTop"></div>
+  <div class="edge" id="edgeBottom"></div>
+  <div id="splash"><img src="icons/Icon-512.png" alt=""></div>
+  <script>
+    // the loading screen goes once the app has drawn (flutter_bootstrap.js also calls this)
+    window.riviewHideSplash = () => {
+      const el = document.getElementById('splash');
+      if (!el || el.classList.contains('done')) return;
+      el.classList.add('done');
+      setTimeout(() => el.remove(), 400);
+    };
+    window.addEventListener('flutter-first-frame', window.riviewHideSplash);
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

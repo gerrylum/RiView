@@ -71,7 +71,9 @@ void main() {
 
   test('unit fits the camera area', () {
     expect(detailsUnit(const Size(detailsRefWidth, detailsRefHeight)), 1.0);
-    expect(detailsUnit(const Size(885, 916)), closeTo(0.5, 1e-9));
+    expect(detailsUnit(const Size(1770, 458)), closeTo(0.5, 1e-9));  // limited by height
+    // upright (a phone): the camera window spans the width
+    expect(detailsUnit(const Size(370, 700)), closeTo(0.5, 1e-9));
   });
 
   group('screen', () {
@@ -117,38 +119,38 @@ void main() {
   });
 
   group('from the menu', () {
-    testWidgets('Details opens, is highlighted, and a second tap goes back', (tester) async {
+    testWidgets('Details opens from the status bar, and a second tap goes back', (tester) async {
       _screen(tester, 1920, 1000);
       final settings = AppSettings();
       await tester.pumpWidget(_shell(createMockUIState(), settings));
       expect(find.byType(EnhancedLayout), findsOneWidget);
       expect(tester.widget<MenuRail>(find.byType(MenuRail)).active, isNull);
 
-      await tester.tap(find.byKey(const ValueKey('menu_details')));
+      expect(find.byKey(const ValueKey('menu_details')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('statusDetails')));
       await tester.pump();
       expect(settings.detailsOpen, isTrue);
       expect(find.byType(DetailsView), findsOneWidget);
       expect(find.byType(EnhancedLayout), findsNothing);
-      expect(tester.widget<MenuRail>(find.byType(MenuRail)).active, MenuItem.details);
       // the menu and the status bar stay
       expect(find.byKey(const ValueKey('statusBar')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byKey(const ValueKey('menu_details')));
+      await tester.tap(find.byKey(const ValueKey('statusDetails')));
       await tester.pump();
       expect(settings.detailsOpen, isFalse);
       expect(find.byType(DetailsView), findsNothing);
       expect(find.byType(EnhancedLayout), findsOneWidget);
     });
 
-    testWidgets('opens where it was left', (tester) async {
+    testWidgets('the app opens on the plain driving view, even if Details was open last time', (tester) async {
       _screen(tester, 1920, 1000);
       final first = AppSettings();
       await first.setDetailsOpen(true);
       final settings = AppSettings();
       await settings.load();
       await tester.pumpWidget(_shell(createMockUIState(), settings));
-      expect(find.byType(DetailsView), findsOneWidget);
+      expect(find.byType(DetailsView), findsNothing);
     });
   });
 }

@@ -2,9 +2,11 @@
 // navd's route, the truck (comma GPS) and the destination. Heading up while it follows the truck
 // (Gerry 2026-11-05); dragging stops following until the recentre button
 
+import 'dart:math' show max;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:opview/selfdrive/ui/shell/app_shell.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/nav/mapbox.dart';
 
@@ -169,6 +171,18 @@ class NavMapState extends State<NavMap> {
     final me = _me;
     final dest = _dest;
     final route = [for (final (lat, lon) in st.navRoute) LatLng(lat, lon)];
+    // a short map (a phone held upright, while searching): only Recentre, as in Apple Maps;
+    // pinching zooms
+    return LayoutBuilder(
+        builder: (context, c) {
+      final phone = isPhoneScreen(MediaQuery.sizeOf(context));
+      return _stack(u, me, dest, route, short: c.maxHeight < 300, land: c.maxWidth > c.maxHeight && phone, phone: phone);
+    });
+  }
+
+  Widget _stack(double u, LatLng? me, LatLng? dest, List<LatLng> route, {required bool short, required bool land, required bool phone}) {
+    // the mockup's size scaled by `unit` on a head unit, fixed iOS points on a phone
+    double s(double mockup, double onPhone) => phone ? onPhone : mockup * u;
     return Stack(fit: StackFit.expand, children: [
       ColoredBox(
         color: const Color(0xFF1B1D20),
@@ -238,40 +252,49 @@ class NavMapState extends State<NavMap> {
       ),
       if (!widget.tiles)
         Center(
-          child: Text(
-            'No map: add a Mapbox token in Settings › Navigation',
-            key: const ValueKey('navNoKey'),
-            style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 20 * u),
+          child: Padding(
+            // clear of the buttons down the right
+            padding: EdgeInsets.symmetric(horizontal: max(72 * u, 44) + 32),
+            child: Text(
+              'No map: add a Mapbox token in Settings › Navigation',
+              key: const ValueKey('navNoKey'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: const Color(0x99FFFFFF), fontSize: s(20, 15)),
+            ),
           ),
         ),
       if (me == null)
         Positioned(
-          top: 12 * u,
-          right: 12 * u,
+          top: s(12, 12),
+          right: s(12, 12),
           child: Container(
             key: const ValueKey('navNoGps'),
-            padding: EdgeInsets.symmetric(horizontal: 14 * u, vertical: 8 * u),
-            decoration: BoxDecoration(color: const Color(0xCC16171A), borderRadius: BorderRadius.circular(10 * u)),
-            child: Text('Waiting for the comma\'s GPS', style: TextStyle(color: Colors.white70, fontSize: 18 * u)),
+            padding: EdgeInsets.symmetric(horizontal: s(14, 12), vertical: s(8, 6)),
+            decoration: BoxDecoration(color: const Color(0xCC16171A), borderRadius: BorderRadius.circular(s(10, 8))),
+            child: Text('Waiting for the comma\'s GPS', style: TextStyle(color: Colors.white70, fontSize: s(18, 13))),
           ),
         ),
       if (widget.interactive)
         Positioned(
-          right: 20 * u,
-          bottom: 40 * u,
+          right: land ? 16 : (short ? 12 : 20 * u),
+          bottom: land ? 16 : (short ? 28 : 40 * u),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            _button(Icons.add, () => zoomBy(1), 'navZoomIn'),
-            SizedBox(height: 12 * u),
-            _button(Icons.remove, () => zoomBy(-1), 'navZoomOut'),
-            SizedBox(height: 12 * u),
-            _button(following ? Icons.navigation : Icons.my_location, recentre, 'navRecentre'),
+            if (!short) ...[
+              _button(Icons.add, () => zoomBy(1), 'navZoomIn', phone),
+              SizedBox(height: s(12, 8)),
+              _button(Icons.remove, () => zoomBy(-1), 'navZoomOut', phone),
+              SizedBox(height: s(12, 8)),
+            ],
+            _button(following ? Icons.navigation : Icons.my_location, recentre, 'navRecentre', phone),
           ]),
         ),
     ]);
   }
 
-  Widget _button(IconData icon, VoidCallback onTap, String key) {
+  Widget _button(IconData icon, VoidCallback onTap, String key, bool phone) {
     final u = widget.unit;
+    // a phone: Apple Maps' 48 pt; never under the 44 pt a finger needs
+    final side = phone ? 48.0 : max(72 * u, 44.0);
     return Material(
       color: const Color(0xE616171A),
       borderRadius: BorderRadius.circular(16 * u),
@@ -279,7 +302,7 @@ class NavMapState extends State<NavMap> {
         key: ValueKey(key),
         onTap: onTap,
         borderRadius: BorderRadius.circular(16 * u),
-        child: SizedBox(width: 72 * u, height: 72 * u, child: Icon(icon, color: Colors.white, size: 38 * u)),
+        child: SizedBox(width: side, height: side, child: Icon(icon, color: Colors.white, size: phone ? 24 : max(38 * u, 24))),
       ),
     );
   }

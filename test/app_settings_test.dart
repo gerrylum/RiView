@@ -131,14 +131,15 @@ void main() {
       expect(st.showRoadName, isFalse);  // no name from the maps
     });
 
-    test('whether Details is open is remembered', () async {
-      SharedPreferences.setMockInitialValues({});
+    test('the app always opens with Details off, whatever it was last time', () async {
+      SharedPreferences.setMockInitialValues({'details_open': true});
       final a = AppSettings();
       await a.load();
+      expect(a.detailsOpen, isFalse);
       await a.setDetailsOpen(true);
       final b = AppSettings();
       await b.load();
-      expect(b.detailsOpen, isTrue);
+      expect(b.detailsOpen, isFalse);
     });
   });
 

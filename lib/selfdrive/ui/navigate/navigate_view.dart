@@ -16,10 +16,12 @@
 // Sizes are in the redesign mockup's pixels (1920x1000), scaled by `unit`
 
 import 'dart:async';
+import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/selfdrive/ui/navigate/nav_map.dart';
+import 'package:opview/selfdrive/ui/shell/app_shell.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/nav/mapbox.dart';
@@ -126,6 +128,19 @@ class _NavigateViewState extends State<NavigateView> {
 
   UIState get st => widget.uiState;
   double get u => widget.unit;
+
+  /// a phone held upright: the search above the map, a route's card below it (set in build)
+  bool _upright = false;
+  // a phone held sideways
+  bool get _land => !_upright && isPhoneScreen(MediaQuery.sizeOf(context));
+  bool get _phone => isPhoneScreen(MediaQuery.sizeOf(context));
+
+  /// a size: the mockup's scaled by `unit` on a head unit, fixed iOS points on a phone (type scale:
+  /// 22 title, 17 card title / primary button, 15 body, 13 caption, 12 caps label)
+  double _s(double mockup, double phone) => _phone ? phone : mockup * u;
+
+  /// the upright map keeps its place (and its view) between searching and a route
+  final _uprightMap = GlobalKey();
   String? get _key => widget.settings.mapboxToken;
 
   /// search works: the driver's key, or a search given by a test
@@ -345,24 +360,73 @@ class _NavigateViewState extends State<NavigateView> {
   Widget build(BuildContext context) {
     final current = st.navDestination;
     final picked = _picked;
-    final Widget panel;
     final sharing = picked == null && (_opening || _shareError != null);
-    if (picked != null) {
-      panel = _routeCard(picked, justPicked: true);
-    } else if (sharing) {
-      panel = _shareCard();
-    } else if (current != null && !_newSearch) {
-      panel = _routeCard(_currentPlace(current), justPicked: false);
-    } else {
-      panel = _searchPanel();
+    // built once the layout is known (upright or not: the chips depend on it)
+    Widget panelNow() {
+      if (picked != null) return _routeCard(picked, justPicked: true);
+      if (sharing) return _shareCard();
+      if (current != null && !_newSearch) return _routeCard(_currentPlace(current), justPicked: false);
+      return _searchPanel();
     }
     final showRoute = picked != null || (current != null && !_newSearch);
     // the keyboard is up over the search: go wide, in the space above it
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final typing = !showRoute && !sharing && _canSearch && keyboard > 0;
+    final searching = !showRoute && !sharing && _canSearch;
     return LayoutBuilder(builder: (context, c) {
       // Navigate starts at the top of the screen, so this much of it shows above the keyboard
       final above = (MediaQuery.sizeOf(context).height - keyboard).clamp(0.0, c.maxHeight).toDouble();
+      _upright = c.maxHeight > c.maxWidth;
+      final panel = panelNow();
+      if (_upright && !typing) {
+        // like the Road screen: one 16 pt margin, rounded corners, and the map as big as it can be.
+        // The search sits above it, its results dropping over the map's top; a route's card below
+        final map = ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: NavMap(
+            key: _uprightMap,
+            uiState: st,
+            unit: u,
+            destination: picked == null ? null : (picked.lat, picked.lon),
+            overview: showRoute && picked != null,
+            mapKey: widget.tiles ? _key : null,
+            light: widget.settings.mapStyle == MapStyle.streets,
+          ),
+        );
+        final noKey = !_canSearch && picked == null && !sharing && (current == null || _newSearch);
+        final resultsShown = _results.isNotEmpty || _searching || _searchError != null || _matchesFor != null;
+        return Padding(
+          key: const ValueKey('navigateView'),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: noKey
+              // nothing to show without a token: the whole page asks for one
+              ? _noKeyCard(full: true)
+              : searching
+                  ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      _searchTop(),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, area) => Stack(fit: StackFit.expand, children: [
+                            map,
+                            if (resultsShown)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                top: 0,
+                                child: ConstrainedBox(constraints: BoxConstraints(maxHeight: area.maxHeight * 0.7), child: _resultsDrop()),
+                              ),
+                          ]),
+                        ),
+                      ),
+                    ])
+                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Expanded(child: map),
+                      const SizedBox(height: 12),
+                      panel,
+                    ]),
+        );
+      }
       return Container(
         key: const ValueKey('navigateView'),
         color: Colors.black,
@@ -377,9 +441,13 @@ class _NavigateViewState extends State<NavigateView> {
           ),
           if (typing) ...[
             const ColoredBox(color: Color(0xB8000000)),
-            Positioned(left: 24 * u, top: 22 * u, right: 24 * u, height: (above - 34 * u).clamp(0.0, above).toDouble(), child: _wideSearch()),
+            Positioned(left: _s(24, 16), top: _s(22, 16), right: _s(24, 16), height: (above - 34 * u).clamp(0.0, above).toDouble(), child: _wideSearch()),
           ] else
-            Positioned(left: 20 * u, top: 20 * u, bottom: showRoute || sharing || !_canSearch ? null : 20 * u, width: 680 * u, child: panel),
+            if (_phone && !_canSearch && picked == null && !sharing && (current == null || _newSearch))
+              // nothing to show without a token: on a phone the notice covers the whole map, as it does upright
+              Positioned.fill(child: _noKeyCard(full: true))
+            else
+              Positioned(left: _land ? 16 : 20 * u, top: _land ? 16 : 20 * u, bottom: showRoute || sharing || !_canSearch ? null : (_land ? 16 : 20 * u), width: 680 * u, child: panel),
         ]),
       );
     });
@@ -391,32 +459,32 @@ class _NavigateViewState extends State<NavigateView> {
     final error = _shareError;
     return Container(
       key: const ValueKey('navShareCard'),
-      padding: EdgeInsets.all(26 * u),
-      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(24 * u)),
+      padding: _phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u),
+      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(_phone ? 20 : 24 * u)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Icon(Icons.share_location, color: Colors.white70, size: 34 * u),
-          SizedBox(width: 14 * u),
+          Icon(Icons.share_location, color: Colors.white70, size: _s(34, 24)),
+          SizedBox(width: _s(14, 12)),
           Expanded(
             child: Text(error == null ? 'Opening the place from Google Maps…' : 'Could not open that place',
-                style: TextStyle(color: Colors.white, fontSize: 28 * u, fontWeight: FontWeight.bold)),
+                style: TextStyle(color: Colors.white, fontSize: _s(28, 17), fontWeight: _phone ? FontWeight.w600 : FontWeight.bold)),
           ),
           if (error == null) SizedBox(width: 30 * u, height: 30 * u, child: const CircularProgressIndicator(strokeWidth: 3)),
         ]),
         if (error != null) ...[
-          SizedBox(height: 12 * u),
-          Text(error, key: const ValueKey('navShareError'), style: TextStyle(color: const Color(0xFFFF6B6B), fontSize: 22 * u, height: 1.3)),
+          SizedBox(height: _s(12, 8)),
+          Text(error, key: const ValueKey('navShareError'), style: TextStyle(color: const Color(0xFFFF6B6B), fontSize: _s(22, 15), height: 1.3)),
           if (_sharedText != null) ...[
-            SizedBox(height: 12 * u),
-            Text('Google Maps shared:', style: TextStyle(color: _grey, fontSize: 18 * u)),
+            SizedBox(height: _s(12, 8)),
+            Text('Google Maps shared:', style: TextStyle(color: _grey, fontSize: _s(18, 13))),
             SizedBox(height: 4 * u),
             Text(_sharedText!,
                 key: const ValueKey('navShareText'),
                 maxLines: 4,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: 18 * u, fontFamily: 'monospace')),
+                style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(18, 13), fontFamily: 'monospace')),
           ],
-          SizedBox(height: 18 * u),
+          SizedBox(height: _s(18, 16)),
           _bigButton('OK', () => setState(() {
                 _shareError = null;
                 _newSearch = false;
@@ -428,39 +496,60 @@ class _NavigateViewState extends State<NavigateView> {
 
   // -- no key --
 
-  Widget _noKeyCard() {
-    return Container(
-      key: const ValueKey('navNoKeyCard'),
-      padding: EdgeInsets.all(26 * u),
-      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(24 * u)),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Icon(Icons.vpn_key_outlined, color: const Color(0xFFFFB020), size: 44 * u),
-        SizedBox(height: 14 * u),
-        Text('Navigation needs a Mapbox token',
-            style: TextStyle(color: Colors.white, fontSize: 32 * u, fontWeight: FontWeight.bold)),
-        SizedBox(height: 12 * u),
-        Text('The map and place search come from Mapbox, with your own free token.',
-            style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: 22 * u, height: 1.3)),
-        SizedBox(height: 14 * u),
-        for (final step in const [
-          '1.  Sign up free at mapbox.com',
-          '2.  Account › Tokens: copy the Default public token (pk.…)',
-          '3.  Settings › Navigation › Mapbox token: paste it',
-        ])
-          Padding(
-            padding: EdgeInsets.only(bottom: 8 * u),
-            child: Text(step, style: TextStyle(color: Colors.white, fontSize: 23 * u)),
-          ),
-        SizedBox(height: 6 * u),
-        Text('Use a public token (pk.), never a secret one (sk.). '
-            'Routes the comma already has still show their turns while driving.',
-            style: TextStyle(color: _grey, fontSize: 19 * u, height: 1.3)),
-        if (widget.onAddKey != null) ...[
-          SizedBox(height: 20 * u),
-          _bigButton('Add token in Settings', widget.onAddKey!, primary: true, key: 'navAddKey'),
-        ],
-      ]),
-    );
+  /// [full]: the whole page on a phone, the explanation centred and the button at the bottom, in reach of a thumb
+  Widget _noKeyCard({bool full = false}) {
+    final head = [
+      Icon(Icons.vpn_key_outlined, color: const Color(0xFFFFB020), size: _s(44, 32)),
+      SizedBox(height: _s(14, 12)),
+      Text('Navigation needs a Mapbox token', style: TextStyle(color: Colors.white, fontSize: _s(32, 22), fontWeight: FontWeight.bold)),
+      SizedBox(height: _s(12, 8)),
+      Text('The map and place search come from Mapbox, with your own free token.',
+          style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(22, 15), height: 1.3)),
+    ];
+    // [gap]: tighter on a phone held sideways, so the notice fits the shorter page
+    List<Widget> steps([double gap = 8]) => [
+      for (final step in const [
+        '1.  Sign up free at mapbox.com',
+        '2.  Account › Tokens: copy the Default public token (pk.…)',
+        '3.  Settings › Navigation › Mapbox token: paste it',
+      ])
+        Padding(padding: EdgeInsets.only(bottom: _s(8, gap)), child: Text(step, style: TextStyle(color: Colors.white, fontSize: _s(23, 15)))),
+      SizedBox(height: _s(6, gap / 2)),
+      Text('Use a public token (pk.), never a secret one (sk.). '
+          'Routes the comma already has still show their turns while driving.',
+          style: TextStyle(color: _grey, fontSize: _s(19, 13), height: 1.3)),
+    ];
+    final button = widget.onAddKey == null ? null : _bigButton('Add token in Settings', widget.onAddKey!, primary: true, key: 'navAddKey');
+    Widget card(Widget child, {bool tight = false}) => Container(
+          key: const ValueKey('navNoKeyCard'),
+          padding: full ? EdgeInsets.all(tight ? 16 : 24) : (_phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u)),
+          // covering the whole map, it's solid so the map's own notes don't show through
+          decoration: BoxDecoration(color: full ? const Color(0xFF121314) : _panel, borderRadius: BorderRadius.circular(full || _phone ? 20 : 24 * u)),
+          child: child,
+        );
+    if (!full) {
+      return card(Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ...head,
+        SizedBox(height: _s(14, 12)),
+        ...steps(),
+        if (button != null) ...[SizedBox(height: _s(20, 16)), button],
+      ]));
+    }
+    return LayoutBuilder(builder: (_, c) {
+      // sideways the key sits beside the title, not above it, so the notice fits the shorter page
+      final side = c.maxWidth > c.maxHeight;
+      return card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Spacer(),
+        if (side)
+          Row(children: [head[0], const SizedBox(width: 12), Expanded(child: head[2])])
+        else ...head.sublist(0, 3),
+        ...head.sublist(3),
+        SizedBox(height: side ? 8 : 12),
+        ...steps(side ? 4 : 8),
+        const Spacer(),
+        if (button != null) ...[SizedBox(height: side ? 8 : 16), button],
+      ]), tight: side);
+    });
   }
 
   // -- search --
@@ -490,15 +579,15 @@ class _NavigateViewState extends State<NavigateView> {
         autofocus: st.navDestination == null,
         onChanged: _onQuery,
         textInputAction: TextInputAction.search,
-        style: TextStyle(color: Colors.white, fontSize: size * u),
+        style: TextStyle(color: Colors.white, fontSize: _s(size, 15)),
         decoration: InputDecoration(
           hintText: 'Search for a place or address',
-          hintStyle: TextStyle(color: _grey, fontSize: 28 * u),
-          prefixIcon: Icon(Icons.search, color: Colors.white70, size: 34 * u),
+          hintStyle: TextStyle(color: _grey, fontSize: _s(28, 15)),
+          prefixIcon: Icon(Icons.search, color: Colors.white70, size: _s(34, 22)),
           suffixIcon: _field.text.isEmpty
               ? null
               : IconButton(
-                  icon: Icon(Icons.close, color: Colors.white70, size: 30 * u),
+                  icon: Icon(Icons.close, color: Colors.white70, size: _s(30, 20)),
                   onPressed: () {
                     _field.clear();
                     _onQuery('');
@@ -506,7 +595,7 @@ class _NavigateViewState extends State<NavigateView> {
                 ),
           filled: true,
           fillColor: _row,
-          contentPadding: EdgeInsets.symmetric(vertical: 20 * u),
+          contentPadding: EdgeInsets.symmetric(vertical: _s(20, 12)),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(16 * u), borderSide: const BorderSide(color: _blue, width: 2)),
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16 * u), borderSide: const BorderSide(color: _blue, width: 2)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16 * u), borderSide: const BorderSide(color: _blue, width: 2)),
@@ -517,12 +606,10 @@ class _NavigateViewState extends State<NavigateView> {
 
   /// Home, Work and recent places, one tap each
   Widget _chips(List<(IconData, Place)> chips) {
-    return SizedBox(
-      height: 52 * u,
-      child: ListView(scrollDirection: Axis.horizontal, children: [
+    final items = [
         for (final (icon, p) in chips)
           Padding(
-            padding: EdgeInsets.only(right: 10 * u),
+            padding: EdgeInsets.only(right: _upright ? 0 : _s(10, 8)),
             child: Material(
               color: _row,
               borderRadius: BorderRadius.circular(22 * u),
@@ -530,47 +617,51 @@ class _NavigateViewState extends State<NavigateView> {
                 key: ValueKey('navChip_${p.name}'),
                 borderRadius: BorderRadius.circular(22 * u),
                 onTap: () => _pick(p),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 18 * u),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  padding: EdgeInsets.symmetric(horizontal: _s(18, 12)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(icon, color: Colors.white70, size: 24 * u),
-                    SizedBox(width: 8 * u),
+                    Icon(icon, color: Colors.white70, size: _s(24, 18)),
+                    SizedBox(width: _s(8, 8)),
                     Text(icon == Icons.home_outlined ? 'Home' : (icon == Icons.work_outline ? 'Work' : p.name),
-                        style: TextStyle(color: Colors.white, fontSize: 22 * u, fontWeight: FontWeight.w600)),
+                        style: TextStyle(color: Colors.white, fontSize: _s(22, 15), fontWeight: FontWeight.w600)),
                   ]),
                 ),
               ),
             ),
           ),
-      ]),
-    );
+    ];
+    // a phone: no sideways scrolling, the places wrap
+    if (_upright) return Wrap(spacing: 8, runSpacing: 8, children: items);
+    return SizedBox(height: _s(52, 44), child: ListView(scrollDirection: Axis.horizontal, children: items));
   }
 
   Widget get _resultsLabel {
-    final label = Text('RESULTS', style: TextStyle(color: _grey, fontSize: 19 * u, fontWeight: FontWeight.w700, letterSpacing: 1 * u));
+    final label = Text('RESULTS', style: TextStyle(color: _grey, fontSize: _s(19, 12), fontWeight: FontWeight.w700, letterSpacing: _s(1, 0.6)));
     if (_matchesFor == null) return label;
     // a share Google gave no location for: these are only name matches near the truck
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       Text('Google Maps did not say where this is: tap the right one',
           key: const ValueKey('navShareMatches'),
-          style: TextStyle(color: const Color(0xFFFFB020), fontSize: 21 * u, fontWeight: FontWeight.w600)),
-      SizedBox(height: 8 * u),
+          style: TextStyle(color: const Color(0xFFFFB020), fontSize: _s(21, 15), fontWeight: FontWeight.w600)),
+      SizedBox(height: _s(8, 8)),
       label,
     ]);
   }
 
   /// the results: a list in the side panel, a grid [columns] across while typing
-  Widget _resultsBody({int columns = 1}) {
+  Widget _resultsBody({int columns = 1, bool shrink = false}) {
     if (_searching && _results.isEmpty) {
       return Align(alignment: Alignment.topCenter, child: SizedBox(width: 36 * u, height: 36 * u, child: const CircularProgressIndicator(strokeWidth: 3)));
     }
     if (_searchError != null) {
-      return Text(_searchError!, key: const ValueKey('navSearchError'), style: TextStyle(color: _grey, fontSize: 22 * u));
+      return Text(_searchError!, key: const ValueKey('navSearchError'), style: TextStyle(color: _grey, fontSize: _s(22, 15)));
     }
     if (columns == 1) {
       return ListView.separated(
+        shrinkWrap: shrink,
         itemCount: _results.length,
-        separatorBuilder: (_, __) => SizedBox(height: 12 * u),
+        separatorBuilder: (_, __) => SizedBox(height: _s(12, 8)),
         itemBuilder: (_, i) => _result(_results[i]),
       );
     }
@@ -578,10 +669,10 @@ class _NavigateViewState extends State<NavigateView> {
       key: const ValueKey('navResultsGrid'),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
-        mainAxisSpacing: 14 * u,
-        crossAxisSpacing: 14 * u,
+        mainAxisSpacing: _s(14, 8),
+        crossAxisSpacing: _s(14, 8),
         // the card's two lines and padding, with room to spare (fonts measure taller than their size)
-        mainAxisExtent: 116 * u,
+        mainAxisExtent: _s(116, 72),
       ),
       itemCount: _results.length,
       itemBuilder: (_, i) => _result(_results[i], selected: i == 0),
@@ -593,25 +684,59 @@ class _NavigateViewState extends State<NavigateView> {
     final chips = _chipPlaces;
     return Container(
       key: const ValueKey('navSearchPanel'),
-      padding: EdgeInsets.all(26 * u),
-      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(24 * u)),
+      padding: _phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u),
+      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(_phone ? 20 : 24 * u)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Expanded(child: _searchField()),
           if (st.navDestination != null) ...[
-            SizedBox(width: 12 * u),
+            SizedBox(width: _s(12, 8)),
             _button('Back', () => setState(() => _newSearch = false), key: 'navSearchBack'),
           ],
         ]),
         if (chips.isNotEmpty) ...[
-          SizedBox(height: 16 * u),
+          SizedBox(height: _s(16, 12)),
           _chips(chips),
         ],
-        SizedBox(height: 18 * u),
+        SizedBox(height: _s(18, 16)),
         _resultsLabel,
-        SizedBox(height: 10 * u),
+        SizedBox(height: _s(10, 8)),
         Expanded(child: _resultsBody()),
-        Text('Search works anytime · the comma plans the route while driving', style: TextStyle(color: _grey, fontSize: 19 * u)),
+        Text('Search works anytime · the comma plans the route while driving', style: TextStyle(color: _grey, fontSize: _s(19, 13))),
+      ]),
+    );
+  }
+
+  /// a phone held upright: the field and the places, above the map
+  Widget _searchTop() {
+    final chips = _chipPlaces;
+    return Column(key: const ValueKey('navSearchPanel'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: _searchField()),
+        if (st.navDestination != null) ...[
+          const SizedBox(width: 8),
+          _button('Back', () => setState(() => _newSearch = false), key: 'navSearchBack'),
+        ],
+      ]),
+      if (chips.isNotEmpty) ...[const SizedBox(height: 8), _chips(chips)],
+    ]);
+  }
+
+  /// a phone held upright: the results, over the top of the map, as tall as they need
+  Widget _resultsDrop() {
+    return Container(
+      key: const ValueKey('navResultsDrop'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        // solid: the map's labels must not show through the results
+        color: const Color(0xFF16171A),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 24, offset: Offset(0, 8))],
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _resultsLabel,
+        const SizedBox(height: 8),
+        Flexible(child: _resultsBody(shrink: true)),
       ]),
     );
   }
@@ -626,11 +751,11 @@ class _NavigateViewState extends State<NavigateView> {
       return Column(key: const ValueKey('navSearchWide'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Expanded(child: _searchField(size: 34)),
-          SizedBox(width: 14 * u),
+          SizedBox(width: _s(14, 8)),
           // puts the keyboard away, and with it the wide layout
           _bigButtonFit('Cancel', () => _focus.unfocus(), key: 'navKeyboardCancel'),
           if (st.navDestination != null) ...[
-            SizedBox(width: 12 * u),
+            SizedBox(width: _s(12, 8)),
             _bigButtonFit('Back', () {
               _focus.unfocus();
               setState(() => _newSearch = false);
@@ -638,18 +763,18 @@ class _NavigateViewState extends State<NavigateView> {
           ],
         ]),
         if (chips.isNotEmpty) ...[
-          SizedBox(height: 14 * u),
+          SizedBox(height: _s(14, 8)),
           _chips(chips),
         ],
-        SizedBox(height: 14 * u),
+        SizedBox(height: _s(14, 12)),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           _resultsLabel,
           const Spacer(),
           if (shown > 0)
             Text('Tap one to see the route and start${shown > columns * 2 ? ' · scroll for more' : ''}',
-                style: TextStyle(color: _grey, fontSize: 19 * u)),
+                style: TextStyle(color: _grey, fontSize: _s(19, 13))),
         ]),
-        SizedBox(height: 10 * u),
+        SizedBox(height: _s(10, 8)),
         Expanded(child: _resultsBody(columns: columns)),
       ]);
     });
@@ -668,20 +793,20 @@ class _NavigateViewState extends State<NavigateView> {
         borderRadius: BorderRadius.circular(16 * u),
         onTap: () => _pick(p),
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20 * u, vertical: 16 * u),
+          padding: EdgeInsets.symmetric(horizontal: _s(20, 16), vertical: _s(16, 12)),
           child: Row(children: [
-            Icon(Icons.place_outlined, color: Colors.white70, size: 34 * u),
-            SizedBox(width: 18 * u),
+            Icon(Icons.place_outlined, color: Colors.white70, size: _s(34, 24)),
+            SizedBox(width: _s(18, 12)),
             Expanded(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 26 * u, fontWeight: FontWeight.bold)),
-                SizedBox(height: 4 * u),
-                Text(p.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: 19 * u)),
+                Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: _s(26, 15), fontWeight: _phone ? FontWeight.w600 : FontWeight.bold)),
+                SizedBox(height: _s(4, 2)),
+                Text(p.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(19, 13))),
               ]),
             ),
             if (dist.isNotEmpty) ...[
-              SizedBox(width: 12 * u),
-              Text(dist, style: TextStyle(color: const Color(0xFFD0D0D0), fontSize: 21 * u, fontWeight: FontWeight.w600)),
+              SizedBox(width: _s(12, 8)),
+              Text(dist, style: TextStyle(color: const Color(0xFFD0D0D0), fontSize: _s(21, 15), fontWeight: FontWeight.w600)),
             ],
           ]),
         ),
@@ -706,9 +831,9 @@ class _NavigateViewState extends State<NavigateView> {
       final arrival = DateTime.now().add(Duration(seconds: st.navTimeRemaining.round()));
       status = Row(key: const ValueKey('navEta'), children: [
         _figure('ARRIVE', formatArrival(arrival)),
-        SizedBox(width: 34 * u),
+        SizedBox(width: _s(34, 24)),
         _figure('TIME', formatNavDuration(st.navTimeRemaining)),
-        SizedBox(width: 34 * u),
+        SizedBox(width: _s(34, 24)),
         _figure('DISTANCE', formatNavDistance(st.navDistanceRemaining, st.isMetric)),
       ]);
     } else {
@@ -721,33 +846,40 @@ class _NavigateViewState extends State<NavigateView> {
     }
     return Container(
       key: const ValueKey('navRouteCard'),
-      padding: EdgeInsets.all(26 * u),
-      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(24 * u)),
+      padding: _phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u),
+      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(_phone ? 20 : 24 * u)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 32 * u, fontWeight: FontWeight.bold)),
+        Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: _s(32, 22), fontWeight: FontWeight.bold)),
         if (p.address.isNotEmpty) ...[
-          SizedBox(height: 6 * u),
-          Text(p.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: 22 * u)),
+          SizedBox(height: _s(6, 4)),
+          Text(p.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(22, 13))),
         ],
-        SizedBox(height: 18 * u),
+        SizedBox(height: _s(18, 12)),
         status,
-        SizedBox(height: 20 * u),
+        SizedBox(height: _s(20, 16)),
         Row(children: [
           Expanded(
             child: justPicked
                 ? _bigButton('Start', widget.onClose, primary: true, key: 'navStart')
                 : _bigButton('Back to driving', widget.onClose, primary: true, key: 'navBackToDriving'),
           ),
-          SizedBox(width: 14 * u),
+          SizedBox(width: _s(14, 8)),
           Expanded(child: _bigButton(justPicked ? 'Cancel' : 'End route', _cancel, key: justPicked ? 'navCancel' : 'navEndRoute')),
         ]),
-        SizedBox(height: 14 * u),
-        Wrap(spacing: 10 * u, runSpacing: 10 * u, children: [
+        SizedBox(height: _s(14, 8)),
+        // two to a row, each half the card like Start and Cancel; an odd one out takes the whole row
+        for (final (i, pair) in _pairs([
           _button('Save as Home', () => widget.settings.setNavHome(p), key: 'navSaveHome'),
           _button('Save as Work', () => widget.settings.setNavWork(p), key: 'navSaveWork'),
           _button(widget.settings.navSaved.any((k) => k.sameSpot(p)) ? 'Saved ✓' : 'Save place…', () => _savePlace(p), key: 'navSavePlace'),
           if (!justPicked) _button('New destination', () => setState(() => _newSearch = true), key: 'navNewSearch'),
-        ]),
+        ]).indexed) ...[
+          if (i > 0) SizedBox(height: _s(10, 8)),
+          Row(children: [
+            Expanded(child: pair.first),
+            if (pair.length > 1) ...[SizedBox(width: _s(10, 8)), Expanded(child: pair.last)],
+          ]),
+        ],
       ]),
     );
   }
@@ -766,15 +898,15 @@ class _NavigateViewState extends State<NavigateView> {
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: TextStyle(color: _grey, fontSize: 19 * u, fontWeight: FontWeight.w700, letterSpacing: 1 * u)),
-            SizedBox(height: 4 * u),
-            Text(value, style: TextStyle(color: Colors.white, fontSize: 38 * u, fontWeight: FontWeight.bold)),
+            Text(label, style: TextStyle(color: _grey, fontSize: _s(19, 12), fontWeight: FontWeight.w700, letterSpacing: _s(1, 0.6))),
+            SizedBox(height: _s(4, 2)),
+            Text(value, style: TextStyle(color: Colors.white, fontSize: _s(38, 22), fontWeight: FontWeight.bold)),
           ]),
         ),
       );
 
   Widget _note(String text, {required String key, Color color = const Color(0xFFBFBFBF)}) =>
-      Text(text, key: ValueKey(key), style: TextStyle(color: color, fontSize: 22 * u));
+      Text(text, key: ValueKey(key), style: TextStyle(color: color, fontSize: _s(22, 15)));
 
   Widget _bigButton(String text, VoidCallback onTap, {bool primary = false, required String key}) {
     return Material(
@@ -784,12 +916,13 @@ class _NavigateViewState extends State<NavigateView> {
         key: ValueKey(key),
         onTap: onTap,
         borderRadius: BorderRadius.circular(16 * u),
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 20 * u),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: EdgeInsets.symmetric(vertical: _s(20, 12)),
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(text, style: TextStyle(color: Colors.white, fontSize: 28 * u, fontWeight: FontWeight.bold)),
+              child: Text(text, style: TextStyle(color: Colors.white, fontSize: _phone ? 17 : max(28 * u, 17), fontWeight: FontWeight.bold)),
             ),
           ),
         ),
@@ -806,13 +939,19 @@ class _NavigateViewState extends State<NavigateView> {
         key: ValueKey(key),
         onTap: onTap,
         borderRadius: BorderRadius.circular(16 * u),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 30 * u, vertical: 22 * u),
-          child: Text(text, style: TextStyle(color: const Color(0xFFD0D0D0), fontSize: 28 * u, fontWeight: FontWeight.w600)),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: EdgeInsets.symmetric(horizontal: _s(30, 16), vertical: _s(22, 8)),
+          child: Align(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(text, style: TextStyle(color: const Color(0xFFD0D0D0), fontSize: _s(28, 17), fontWeight: FontWeight.w600))),
         ),
       ),
     );
   }
+
+  static List<List<Widget>> _pairs(List<Widget> w) => [for (var i = 0; i < w.length; i += 2) w.sublist(i, min(i + 2, w.length))];
 
   Widget _button(String text, VoidCallback onTap, {required String key}) {
     return Material(
@@ -822,9 +961,13 @@ class _NavigateViewState extends State<NavigateView> {
         key: ValueKey(key),
         onTap: onTap,
         borderRadius: BorderRadius.circular(12 * u),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16 * u, vertical: 10 * u),
-          child: Text(text, style: TextStyle(color: Colors.white, fontSize: 19 * u, fontWeight: FontWeight.w600)),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: EdgeInsets.symmetric(horizontal: _s(16, 12), vertical: _s(10, 8)),
+          // as wide as its text, centred in the 44 pt
+          child: Align(
+              widthFactor: 1,
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, style: TextStyle(color: Colors.white, fontSize: _phone ? 15 : max(19 * u, 15), fontWeight: FontWeight.w600)))),
         ),
       ),
     );
@@ -837,8 +980,8 @@ Future<String?> askPlaceName(BuildContext context, {required String title, requi
   final name = await showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,  // a short screen (a phone sideways, the keyboard up) scrolls rather than overflows
       key: const ValueKey('placeNameDialog'),
-      backgroundColor: const Color(0xFF16171A),
       title: Text(title),
       content: SizedBox(
         width: 560,

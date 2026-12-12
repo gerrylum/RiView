@@ -1,5 +1,5 @@
 // opview — openpilot onroad UI
-// entry point: landscape, immersive, go
+// entry point: landscape (phones may turn), immersive, go
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,11 +8,7 @@ import 'app.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // landscape only, like the real thing
-  SystemChrome.setPreferredOrientations([
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
-  ]);
+  applyOrientations();
 
   // immersive fullscreen — no status bar, no nav bar
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);

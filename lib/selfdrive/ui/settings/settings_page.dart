@@ -1036,14 +1036,15 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  // on a phone, the size of an iPhone's own switch: 51 x 31 pt with a 27 pt knob
   Widget _switch(bool on) => AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        width: 58 * u,
-        height: 34 * u,
-        padding: EdgeInsets.all(4 * u),
+        width: _ph(58, 51),
+        height: _ph(34, 31),
+        padding: EdgeInsets.all(_ph(4, 2)),
         alignment: on ? Alignment.centerRight : Alignment.centerLeft,
-        decoration: BoxDecoration(color: on ? _green : const Color(0xFF3A3B3D), borderRadius: BorderRadius.circular(17 * u)),
-        child: Container(width: 26 * u, height: 26 * u, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+        decoration: BoxDecoration(color: on ? _green : const Color(0xFF3A3B3D), borderRadius: BorderRadius.circular(_ph(17, 15.5))),
+        child: Container(width: _ph(26, 27), height: _ph(26, 27), decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
       );
 
   /// a row of choices; the current one is lit

@@ -12,11 +12,14 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:opview/services/nav/places.dart';
 
 const mapboxUserAgent = 'RiView/0.2 (Android head unit)';
-const mapboxHeaders = {'User-Agent': mapboxUserAgent};
+/// on the web the browser sends its own User-Agent: one of ours makes it ask Mapbox first (CORS), and
+/// Mapbox allows only Content-Type, so the browser would block every request
+const mapboxHeaders = kIsWeb ? <String, String>{} : {'User-Agent': mapboxUserAgent};
 
 /// the map styles: Navigation Night for the dark map, Navigation Day for the light one
 const mapboxNightStyle = 'mapbox/navigation-night-v1';
@@ -120,6 +123,6 @@ Future<String?> checkMapboxToken(http.Client client, String token) async {
       _ => 'Mapbox doesn\'t accept the token (${code ?? 'no answer'})',
     };
   } catch (_) {
-    return 'Could not reach Mapbox: is the head unit online?';
+    return 'Could not reach Mapbox: is this device online?';
   }
 }

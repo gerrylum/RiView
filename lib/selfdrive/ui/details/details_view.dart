@@ -86,7 +86,9 @@ class DetailsView extends StatelessWidget {
       );
       return Container(
         key: const ValueKey('detailsView'),
-        color: const Color(0xFF0B0C0D),
+        // the app's own background (shellBarColor): a shade apart, the camera area's rounded
+        // corners showed as a frame around the cards
+        color: const Color(0xFF0E0F10),
         padding: EdgeInsets.all(_pad * u),
         child: cards,
       );

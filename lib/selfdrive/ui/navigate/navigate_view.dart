@@ -16,6 +16,7 @@
 // Sizes are in the redesign mockup's pixels (1920x1000), scaled by `unit`
 
 import 'dart:async';
+import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -840,12 +841,19 @@ class _NavigateViewState extends State<NavigateView> {
           Expanded(child: _bigButton(justPicked ? 'Cancel' : 'End route', _cancel, key: justPicked ? 'navCancel' : 'navEndRoute')),
         ]),
         SizedBox(height: 14 * u),
-        Wrap(spacing: 10 * u, runSpacing: 10 * u, children: [
+        // two to a row, each half the card like Start and Cancel; an odd one out takes the whole row
+        for (final (i, pair) in _pairs([
           _button('Save as Home', () => widget.settings.setNavHome(p), key: 'navSaveHome'),
           _button('Save as Work', () => widget.settings.setNavWork(p), key: 'navSaveWork'),
           _button(widget.settings.navSaved.any((k) => k.sameSpot(p)) ? 'Saved ✓' : 'Save place…', () => _savePlace(p), key: 'navSavePlace'),
           if (!justPicked) _button('New destination', () => setState(() => _newSearch = true), key: 'navNewSearch'),
-        ]),
+        ]).indexed) ...[
+          if (i > 0) SizedBox(height: 10 * u),
+          Row(children: [
+            Expanded(child: pair.first),
+            if (pair.length > 1) ...[SizedBox(width: 10 * u), Expanded(child: pair.last)],
+          ]),
+        ],
       ]),
     );
   }
@@ -888,7 +896,7 @@ class _NavigateViewState extends State<NavigateView> {
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(text, style: TextStyle(color: Colors.white, fontSize: 28 * u, fontWeight: FontWeight.bold)),
+              child: Text(text, style: TextStyle(color: Colors.white, fontSize: max(28 * u, 17), fontWeight: FontWeight.bold)),
             ),
           ),
         ),
@@ -913,6 +921,8 @@ class _NavigateViewState extends State<NavigateView> {
     );
   }
 
+  static List<List<Widget>> _pairs(List<Widget> w) => [for (var i = 0; i < w.length; i += 2) w.sublist(i, min(i + 2, w.length))];
+
   Widget _button(String text, VoidCallback onTap, {required String key}) {
     return Material(
       color: const Color(0xFF2E3034),
@@ -925,7 +935,9 @@ class _NavigateViewState extends State<NavigateView> {
           constraints: const BoxConstraints(minHeight: 44),
           padding: EdgeInsets.symmetric(horizontal: 16 * u, vertical: 10 * u),
           // as wide as its text, centred in the 44 pt
-          child: Align(widthFactor: 1, child: Text(text, style: TextStyle(color: Colors.white, fontSize: 19 * u, fontWeight: FontWeight.w600))),
+          child: Align(
+              widthFactor: 1,
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, style: TextStyle(color: Colors.white, fontSize: max(19 * u, 15), fontWeight: FontWeight.w600)))),
         ),
       ),
     );

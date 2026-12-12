@@ -12,6 +12,7 @@
 
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -652,8 +653,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     decoration: const InputDecoration(hintText: 'Paste your token (pk.…)'),
                   ),
                 ),
-                const SizedBox(width: 12),
-                TextButton(key: const ValueKey('mapKeyPaste'), onPressed: paste, child: const Text('Paste')),
+                // a browser reads the clipboard only for https pages, and the comma serves http: there
+                // the field's own long-press Paste does it
+                if (!kIsWeb) ...[
+                  const SizedBox(width: 12),
+                  TextButton(key: const ValueKey('mapKeyPaste'), onPressed: paste, child: const Text('Paste')),
+                ],
               ]),
               if (checking) ...[
                 const SizedBox(height: 14),

@@ -305,6 +305,8 @@ class _AppShellState extends State<AppShell> {
     final screen = MediaQuery.sizeOf(context);
     // upright the menu row runs under the home bar, its colour filling it
     final homeBar = screen.height > screen.width ? MediaQuery.paddingOf(context).bottom : 0.0;
+    // sideways, the screen's right edge: a notch's inset, else a 16 pt margin (a foldable has none)
+    final rightGap = max(0.0, 16 - MediaQuery.paddingOf(context).right);
     return Scaffold(
       backgroundColor: shellBarColor,
       // the keyboard covers the bottom of the screen rather than shrinking it: the app is sized
@@ -486,7 +488,7 @@ class _AppShellState extends State<AppShell> {
                   // a phone sideways: a little room above the camera and pages, off the screen's top edge
                   : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       menu,
-                      Expanded(child: phone ? Padding(padding: const EdgeInsets.only(top: 8), child: main) : main),
+                      Expanded(child: phone ? Padding(padding: EdgeInsets.only(top: 8, right: rightGap), child: main) : main),
                     ]),
         );
       })),

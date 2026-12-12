@@ -527,7 +527,7 @@ void main() {
           expect(find.textContaining('Details'), findsOneWidget, reason: 'road $at');
           await tester.tap(find.byKey(const ValueKey('menu_settings')));
           await tester.pumpAndSettle();
-          expect(find.byKey(const ValueKey('statusDetails')), findsNothing, reason: 'settings $at');
+          expect(find.byKey(const ValueKey('statusDetails')).hitTestable(), findsNothing, reason: 'settings $at');
           await tester.tap(find.byKey(const ValueKey('menu_road')));
           await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('statusDetails')), findsOneWidget, reason: 'back $at');
@@ -725,11 +725,17 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('menu_road')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('statusDetails')), findsOneWidget);
+        // Road and Navigate: the camera and the map, and the bar, in the same place (no shift);
+        // on Navigate the Details spot is kept, empty
+        final camera = tester.getRect(find.byKey(const ValueKey('roadArea')));
+        final bar = tester.getRect(find.byKey(const ValueKey('statusBar')));
+        final clock = tester.getRect(find.byKey(const ValueKey('statusBarClock')));
         await tester.tap(find.byKey(const ValueKey('menu_navigate')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('navigateView')), findsOneWidget);
-        expect(find.byKey(const ValueKey('statusBar')), findsOneWidget);
-        expect(find.byKey(const ValueKey('statusDetails')), findsNothing);
+        expect(tester.getRect(find.byKey(const ValueKey('navigateView'))), camera);
+        expect(tester.getRect(find.byKey(const ValueKey('statusBar'))), bar);
+        expect(tester.getRect(find.byKey(const ValueKey('statusBarClock'))), clock);
+        expect(find.byKey(const ValueKey('statusDetails')).hitTestable(), findsNothing);
         expect(tester.takeException(), isNull);
       });
 
@@ -741,6 +747,13 @@ void main() {
         expect(find.byKey(const ValueKey('statusBar')), findsNothing);
         expect(tester.getRect(find.byKey(const ValueKey('settingsPage'))).bottom,
             closeTo(tester.getRect(find.byKey(const ValueKey('menuRail'))).top, 0.5));
+      });
+
+      testWidgets('sideways with no notch on the right (a foldable), a 16 pt margin there', (tester) async {
+        _screen(tester, 951, 669);
+        await tester.pumpWidget(_shell(_withDevice()..isConnected = true, AppSettings()));
+        expect(tester.getRect(find.byKey(const ValueKey('roadArea'))).right, 951 - 16);
+        expect(tester.getRect(find.byKey(const ValueKey('statusBar'))).right, 951 - 16);
       });
 
       testWidgets('sideways: the menu column without Exit', (tester) async {

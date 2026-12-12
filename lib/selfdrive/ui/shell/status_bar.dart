@@ -40,7 +40,8 @@ class StatusBar extends StatelessWidget {
   final ClockMode clockMode;
   final double unit;
 
-  /// a Details switch first on the left (a phone), where a driver's thumb finds it; null: none
+  /// the Details switch, first on the left where a driver's thumb finds it; null (off the Road
+  /// screen): its spot is kept empty, so the figures and the bar's height don't move between pages
   final VoidCallback? onDetails;
   final bool detailsOn;
 
@@ -64,10 +65,10 @@ class StatusBar extends StatelessWidget {
     return Container(
       key: const ValueKey('statusBar'),
       // with the Details switch, tall enough to tap
-      height: max(statusBarHeight * unit * (twoRows ? 1.5 : 1), onDetails == null ? 0.0 : 56.0),
+      height: max(statusBarHeight * unit * (twoRows ? 1.5 : 1), 56.0),
       color: _barColor,
       // a phone: lined up with the camera and cards, and the Details button clear of the bar's top and bottom
-      padding: onDetails == null ? EdgeInsets.symmetric(horizontal: 24 * unit) : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       // the figures change a few times a second at most; no need to rebuild on every frame
       child: ThrottledByVersion(
         state: uiState,
@@ -92,7 +93,7 @@ class StatusBar extends StatelessWidget {
                     Expanded(
                         child: Padding(
                             // a phone's bar is tight beside the Details button: keep figures off the dividers
-                            padding: EdgeInsets.symmetric(horizontal: onDetails == null ? 0 : 6 * unit),
+                            padding: EdgeInsets.symmetric(horizontal: 6 * unit),
                             child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: cells[i])))),
                   ],
                 ],
@@ -101,9 +102,14 @@ class StatusBar extends StatelessWidget {
               ? Column(children: [Expanded(child: row(cells.sublist(0, 4))), Expanded(child: row(cells.sublist(4)))])
               : row(cells);
           final details = onDetails;
-          if (details == null) return rows;
           return Row(children: [
-            DetailsButton(on: detailsOn, onTap: details, unit: unit),
+            Visibility(
+              visible: details != null,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: DetailsButton(on: detailsOn, onTap: details ?? () {}, unit: unit),
+            ),
             SizedBox(width: 12 * unit),
             _divider(),
             Expanded(child: rows),

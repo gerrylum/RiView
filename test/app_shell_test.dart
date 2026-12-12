@@ -1,6 +1,7 @@
 // the app's one screen: menu column, camera view, status bar
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/selfdrive/ui/navigate/nav_map.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
@@ -26,10 +27,10 @@ void _screen(WidgetTester tester, double w, double h) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-Widget _shell(UIState state, AppSettings settings, {VoidCallback? onExit, Recorder? recorder}) => MaterialApp(
+Widget _shell(UIState state, AppSettings settings, {VoidCallback? onExit, Recorder? recorder, Future<void> Function(String? host)? onSetManualHost}) => MaterialApp(
       home: ListenableBuilder(
         listenable: settings,
-        builder: (context, _) => AppShell(uiState: state, settings: settings, onExit: onExit, recorder: recorder),
+        builder: (context, _) => AppShell(uiState: state, settings: settings, onExit: onExit, recorder: recorder, onSetManualHost: onSetManualHost),
       ),
     );
 
@@ -182,6 +183,32 @@ void main() {
         expect(find.descendant(of: bar, matching: find.text(t)), findsOneWidget, reason: t);
       }
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('connecting: the log in a panel the column wide, its copy button copies it all; the buttons side by side', (tester) async {
+      _screen(tester, 430, 932);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      final st = _withDevice()..isConnected = false;
+      st.connectionLog.addAll(['[19:16:22] connecting to comma.local (camera: road)', '[19:16:24] connection failed: webrtcd returned 502']);
+      await tester.pumpWidget(_shell(st, AppSettings(), onSetManualHost: (_) async {}));
+      await tester.pump();
+      final log = tester.getRect(find.byKey(const ValueKey('connectionLog')));
+      final ip = tester.getRect(find.byKey(const ValueKey('connectSetIp')));
+      final set = tester.getRect(find.byKey(const ValueKey('connectSettings')));
+      expect(ip.top, set.top);  // side by side
+      expect(ip.width, closeTo(set.width, 0.5));
+      expect(ip.left, closeTo(log.left, 0.5));
+      expect(set.right, closeTo(log.right, 0.5));
+      expect(ip.height, greaterThanOrEqualTo(44));
+      await tester.tap(find.byKey(const ValueKey('connectionLogCopy')));
+      await tester.pump();
+      expect(copied, '[19:16:22] connecting to comma.local (camera: road)\n[19:16:24] connection failed: webrtcd returned 502');
+      await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('turning the status bar off gives its space to the camera, all but the Details switch', (tester) async {

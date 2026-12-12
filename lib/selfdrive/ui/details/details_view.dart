@@ -66,8 +66,8 @@ class DetailsView extends StatelessWidget {
   /// under the other (a phone's Road screen, which shows the camera itself)
   final Widget? cameraWindow;
 
-  /// a phone sideways: the condensed cards beside the camera window, in iOS points (the mockup's
-  /// cards scaled to a phone's camera area read at 5 to 9 pt)
+  /// a phone: the head unit's cards, their text kept at a phone's smallest readable sizes (scaled
+  /// to a phone's camera area, the mockup's labels read at 6 to 8 pt)
   final bool phone;
 
   const DetailsView({super.key, required this.uiState, this.cameraWindow, this.phone = false});
@@ -83,26 +83,10 @@ class DetailsView extends StatelessWidget {
         );
       }
       final upright = c.maxHeight > c.maxWidth;
-      if (phone && !upright) {
-        final w = c.maxWidth * 0.45;
-        return Container(
-          key: const ValueKey('detailsView'),
-          color: const Color(0xFF0E0F10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: ThrottledByVersion(state: uiState, builder: (_) => _Cards(st: uiState, u: 1, camera: null).compact())),
-            const SizedBox(width: 12),
-            ClipRRect(
-              key: const ValueKey('detailsCamera'),
-              borderRadius: BorderRadius.circular(16),
-              child: SizedBox(width: w, height: w * 9 / 16, child: camera),
-            ),
-          ]),
-        );
-      }
       final u = detailsUnit(c.biggest);
       final cards = ThrottledByVersion(
         state: uiState,
-        builder: (_) => _Cards(st: uiState, u: u, camera: camera, upright: upright),
+        builder: (_) => _Cards(st: uiState, u: u, camera: camera, upright: upright, phone: phone),
       );
       return Container(
         key: const ValueKey('detailsView'),
@@ -121,8 +105,12 @@ class _Cards extends StatelessWidget {
   final double u;
   final Widget? camera;
   final bool upright;
+  final bool phone;
 
-  const _Cards({required this.st, required this.u, required this.camera, this.upright = false});
+  /// the mockup's [px] scaled, and on a phone never under [floor] pt
+  double _f(double px, double floor) => phone ? max(px * u, floor) : px * u;
+
+  const _Cards({required this.st, required this.u, required this.camera, this.upright = false, this.phone = false});
 
   @override
   Widget build(BuildContext context) {
@@ -511,7 +499,7 @@ class _Cards extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(title,
-                    style: TextStyle(color: const Color(0xFFCFCFCF), fontSize: 19 * u, fontWeight: FontWeight.w800, letterSpacing: 2 * u, height: 1.0)),
+                    style: TextStyle(color: const Color(0xFFCFCFCF), fontSize: _f(19, 11), fontWeight: FontWeight.w800, letterSpacing: 2 * u, height: 1.0)),
               ),
             ),
             SizedBox(width: 10 * u),
@@ -557,7 +545,7 @@ class _Cards extends StatelessWidget {
         text,
         style: TextStyle(
           color: solid ? const Color(0xFF0B0C0D) : color,
-          fontSize: 18 * u,
+          fontSize: _f(18, 11),
           fontWeight: FontWeight.w800,
           letterSpacing: 0.8 * u,
           height: 1.0,
@@ -573,7 +561,7 @@ class _Cards extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(label,
-            style: TextStyle(color: _labelColor, fontSize: 17 * u, fontWeight: FontWeight.w700, letterSpacing: 1.2 * u, height: 1.0)),
+            style: TextStyle(color: _labelColor, fontSize: _f(17, 11), fontWeight: FontWeight.w700, letterSpacing: 1.2 * u, height: 1.0)),
         SizedBox(height: 6 * u),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -594,7 +582,7 @@ class _Cards extends StatelessWidget {
               if (unitText.isNotEmpty) ...[
                 SizedBox(width: 6 * u),
                 Text(unitText,
-                    style: TextStyle(color: _rowLabelColor, fontSize: 24 * u, fontWeight: FontWeight.w600, height: 1.0)),
+                    style: TextStyle(color: _rowLabelColor, fontSize: _f(24, 13), fontWeight: FontWeight.w600, height: 1.0)),
               ],
             ],
           ),
@@ -613,7 +601,7 @@ class _Cards extends StatelessWidget {
           child: Text(label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: _rowLabelColor, fontSize: 21 * u, height: 1.0)),
+              style: TextStyle(color: _rowLabelColor, fontSize: _f(21, 13), height: 1.0)),
         ),
         SizedBox(width: 8 * u),
         Flexible(
@@ -623,7 +611,7 @@ class _Cards extends StatelessWidget {
             child: Text(value,
                 style: TextStyle(
                   color: color,
-                  fontSize: 24 * u,
+                  fontSize: _f(24, 13),
                   fontWeight: FontWeight.w700,
                   height: 1.0,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -663,9 +651,9 @@ class _Cards extends StatelessWidget {
   Widget _kvInline(String label, String value, Color color) {
     return Row(children: [
       Expanded(
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _rowLabelColor, fontSize: 21 * u, height: 1.0)),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _rowLabelColor, fontSize: _f(21, 13), height: 1.0)),
       ),
-      Text(value, style: TextStyle(color: color, fontSize: 24 * u, fontWeight: FontWeight.w700, height: 1.0)),
+      Text(value, style: TextStyle(color: color, fontSize: _f(24, 13), fontWeight: FontWeight.w700, height: 1.0)),
     ]);
   }
 
@@ -677,10 +665,10 @@ class _Cards extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(title, style: TextStyle(color: _labelColor, fontSize: 16 * u, fontWeight: FontWeight.w700, letterSpacing: 1 * u, height: 1.0)),
+          Text(title, style: TextStyle(color: _labelColor, fontSize: _f(16, 11), fontWeight: FontWeight.w700, letterSpacing: 1 * u, height: 1.0)),
           for (final (text, color) in keys) ...[
             SizedBox(width: 16 * u),
-            Text(text, style: TextStyle(color: color, fontSize: 16 * u, height: 1.0)),
+            Text(text, style: TextStyle(color: color, fontSize: _f(16, 11), height: 1.0)),
           ],
         ],
       ),

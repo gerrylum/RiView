@@ -62,6 +62,15 @@ jobs:
           flutter build apk --release --build-name "$version" --build-number "$BUILD_NUMBER" \
             --dart-define=OPVIEW_BUILD="$version"
 
+      # the web app (PWA) for the comma: openpilot's Developer settings download this zip from the latest release
+      # (assets named RiView-web-*.zip) and serve it to phones on the car's network. Source maps left out
+      - name: Build web app
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          flutter build web --release --no-web-resources-cdn --build-name "$version" --build-number "$BUILD_NUMBER" \
+            --dart-define=OPVIEW_BUILD="$version"
+          (cd build/web && zip -qr "$GITHUB_WORKSPACE/RiView-web-${version}.zip" . -x '*.map')
+
       # which key signed the APK. keytool cannot read it (the APK has only the v2/v3 signature
       # scheme, no JAR signature), so use the SDK's apksigner; informational, never fails the build
       - name: Signing certificate
@@ -111,4 +120,7 @@ jobs:
             ## Download
 
             - **RiView APK** — Universal Android APK (sideload)
-          files: RiView-*.apk
+            - **RiView web app** — for iPhones and other phones, served by the comma (Settings › Developer › RiView on your phone)
+          files: |
+            RiView-*.apk
+            RiView-web-*.zip

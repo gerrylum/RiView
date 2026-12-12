@@ -373,8 +373,8 @@ class _AppShellState extends State<AppShell> {
           child: camera,
         );
         void toggleDetails() => settings.setDetailsOpen(!settings.detailsOpen);
-        // green only while Details shows live figures: open, and the comma connected
-        final detailsLive = settings.detailsOpen && uiState.isConnected;
+        // green exactly while the Details panels are on screen: sideways, the connecting screen covers them
+        final detailsLive = settings.detailsOpen && _page == null && !videoOnly && (upright || uiState.isConnected);
         final main = KeyedSubtree(
           key: _captureKey,
           child: Column(

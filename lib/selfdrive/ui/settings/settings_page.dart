@@ -497,7 +497,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF16171A),
+        scrollable: true,  // a short screen (a phone sideways, the keyboard up) scrolls rather than overflows
         title: Text('Delete ${clips.length} unstarred ${clips.length == 1 ? 'clip' : 'clips'}?'),
         content: const Text('Starred clips are kept.'),
         actions: [
@@ -632,8 +632,8 @@ class _SettingsPageState extends State<SettingsPage> {
         }
 
         return AlertDialog(
+          scrollable: true,  // a short screen (a phone sideways, the keyboard up) scrolls rather than overflows
           key: const ValueKey('mapKeyDialog'),
-          backgroundColor: const Color(0xFF16171A),
           title: const Text('Mapbox token'),
           content: SizedBox(
             width: 640,
@@ -737,8 +737,8 @@ class _SettingsPageState extends State<SettingsPage> {
         }
 
         return AlertDialog(
+          scrollable: true,  // a short screen (a phone sideways, the keyboard up) scrolls rather than overflows
           key: const ValueKey('savedAddDialog'),
-          backgroundColor: const Color(0xFF16171A),
           title: const Text('Add a saved place'),
           content: SizedBox(
             width: 680,

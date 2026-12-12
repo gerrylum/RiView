@@ -938,8 +938,8 @@ Future<String?> askPlaceName(BuildContext context, {required String title, requi
   final name = await showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,  // a short screen (a phone sideways, the keyboard up) scrolls rather than overflows
       key: const ValueKey('placeNameDialog'),
-      backgroundColor: const Color(0xFF16171A),
       title: Text(title),
       content: SizedBox(
         width: 560,

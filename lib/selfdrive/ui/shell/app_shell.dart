@@ -562,7 +562,7 @@ class _AppShellState extends State<AppShell> {
     final leave = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF16171A),
+        scrollable: true,  // a short screen (a phone sideways, the keyboard up) scrolls rather than overflows
         title: const Text('Exit RiView?'),
         content: const Text('The stream from the comma stops. openpilot keeps driving on the comma as usual.'),
         actions: [
@@ -599,8 +599,8 @@ Future<bool> showRecordExplainer(BuildContext context, {required int bufferSecon
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,  // a short screen (a phone sideways, the keyboard up) scrolls rather than overflows
       key: const ValueKey('recordExplainer'),
-      backgroundColor: const Color(0xFF16171A),
       title: const Row(children: [
         Icon(Icons.radio_button_checked, color: Color(0xFFFF4D4D)),
         SizedBox(width: 12),

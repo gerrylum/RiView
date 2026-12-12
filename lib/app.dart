@@ -139,9 +139,7 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
           return MediaQuery(data: MediaQuery.of(context).copyWith(padding: inset, viewPadding: inset), child: child!);
         },
       ),
-      theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: Colors.black,
-      ),
+      theme: riviewTheme,
       home: ListenableBuilder(
         listenable: Listenable.merge([_uiState, _settings, pipMode]),
         // the floating window shows the camera view alone; otherwise the full screen
@@ -191,3 +189,72 @@ class LifecycleReconnect {
     return LifecycleAction.none;
   }
 }
+
+/// the app's look for what Flutter draws by default (popups, their buttons and fields, notes): the
+/// colours, corners and 44 pt targets of the rest of RiView, the same on Android, iPhone and a head unit
+final riviewTheme = () {
+  const blue = Color(0xFF3D8DF5);  // the app's primary button (Settings' Done, Export)
+  const panel = Color(0xFF1C1D20);  // a raised card
+  const field = Color(0xFF2A2B2E);
+  final corner12 = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+  final base = ThemeData.dark(useMaterial3: true);
+  // from the app's own type, so popups use the same font as everything else
+  final type = base.textTheme;
+  final label = type.labelLarge!.copyWith(fontSize: 15, fontWeight: FontWeight.w600, letterSpacing: 0.1);
+  return base.copyWith(
+    scaffoldBackgroundColor: Colors.black,
+    colorScheme: base.colorScheme.copyWith(primary: blue, onPrimary: Colors.white, surface: panel, error: const Color(0xFFFF6B6B)),
+    dialogTheme: DialogThemeData(
+      backgroundColor: panel,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0x14FFFFFF))),
+      barrierColor: const Color(0x99000000),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      // tight, heavy title; quieter body; the buttons kept clear of the card's edge
+      titleTextStyle: type.titleLarge!.copyWith(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.2, height: 1.25),
+      contentTextStyle: type.bodyMedium!.copyWith(color: const Color(0xC7FFFFFF), fontSize: 15, height: 1.4),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: const Color(0xE6FFFFFF),
+        backgroundColor: const Color(0xFF2E3034),  // the app's secondary button
+        minimumSize: const Size(88, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        shape: corner12,
+        textStyle: label,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: blue,
+        foregroundColor: Colors.white,
+        minimumSize: const Size(88, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        shape: corner12,
+        textStyle: label,
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: field,
+      hintStyle: const TextStyle(color: Color(0xFF8C8C8C)),
+      labelStyle: const TextStyle(color: Color(0xFF9A9A9A)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: blue, width: 1.5)),
+    ),
+    textSelectionTheme: const TextSelectionThemeData(cursorColor: blue, selectionHandleColor: blue),
+    // a short note floats as a rounded card over the screen, not a bar along the bottom edge
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: const Color(0xFF2A2B2E),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0x14FFFFFF))),
+      contentTextStyle: type.bodyMedium!.copyWith(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
+      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    ),
+  );
+}();

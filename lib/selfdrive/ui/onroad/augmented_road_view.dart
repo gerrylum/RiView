@@ -375,6 +375,7 @@ Future<void> askForDeviceIp(
   final result = await showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,  // a short screen (a phone sideways, the keyboard up) scrolls rather than overflows
       title: const Text('Device IP'),
       content: TextField(
         controller: controller,
@@ -385,7 +386,7 @@ Future<void> askForDeviceIp(
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.of(context).pop(controller.text), child: const Text('Save')),
+        FilledButton(onPressed: () => Navigator.of(context).pop(controller.text), child: const Text('Save')),
       ],
     ),
   );

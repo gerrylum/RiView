@@ -443,7 +443,11 @@ class _NavigateViewState extends State<NavigateView> {
             const ColoredBox(color: Color(0xB8000000)),
             Positioned(left: _s(24, 16), top: _s(22, 16), right: _s(24, 16), height: (above - 34 * u).clamp(0.0, above).toDouble(), child: _wideSearch()),
           ] else
-            Positioned(left: _land ? 16 : 20 * u, top: _land ? 16 : 20 * u, bottom: showRoute || sharing || !_canSearch ? null : (_land ? 16 : 20 * u), width: 680 * u, child: panel),
+            if (_phone && !_canSearch && picked == null && !sharing && (current == null || _newSearch))
+              // nothing to show without a token: on a phone the notice covers the whole map, as it does upright
+              Positioned.fill(child: _noKeyCard(full: true))
+            else
+              Positioned(left: _land ? 16 : 20 * u, top: _land ? 16 : 20 * u, bottom: showRoute || sharing || !_canSearch ? null : (_land ? 16 : 20 * u), width: 680 * u, child: panel),
         ]),
       );
     });
@@ -492,43 +496,60 @@ class _NavigateViewState extends State<NavigateView> {
 
   // -- no key --
 
-  /// [full]: the whole page (a phone held upright), the explanation centred and the button at
-  /// the bottom, in reach of a thumb
+  /// [full]: the whole page on a phone, the explanation centred and the button at the bottom, in reach of a thumb
   Widget _noKeyCard({bool full = false}) {
-    return Container(
-      key: const ValueKey('navNoKeyCard'),
-      padding: full ? const EdgeInsets.all(24) : (_phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u)),
-      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(full || _phone ? 20 : 24 * u)),
-      child: Column(mainAxisSize: full ? MainAxisSize.max : MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (full) const Spacer(),
-        Icon(Icons.vpn_key_outlined, color: const Color(0xFFFFB020), size: 44 * u),
+    final head = [
+      Icon(Icons.vpn_key_outlined, color: const Color(0xFFFFB020), size: _s(44, 32)),
+      SizedBox(height: _s(14, 12)),
+      Text('Navigation needs a Mapbox token', style: TextStyle(color: Colors.white, fontSize: _s(32, 22), fontWeight: FontWeight.bold)),
+      SizedBox(height: _s(12, 8)),
+      Text('The map and place search come from Mapbox, with your own free token.',
+          style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(22, 15), height: 1.3)),
+    ];
+    // [gap]: tighter on a phone held sideways, so the notice fits the shorter page
+    List<Widget> steps([double gap = 8]) => [
+      for (final step in const [
+        '1.  Sign up free at mapbox.com',
+        '2.  Account › Tokens: copy the Default public token (pk.…)',
+        '3.  Settings › Navigation › Mapbox token: paste it',
+      ])
+        Padding(padding: EdgeInsets.only(bottom: _s(8, gap)), child: Text(step, style: TextStyle(color: Colors.white, fontSize: _s(23, 15)))),
+      SizedBox(height: _s(6, gap / 2)),
+      Text('Use a public token (pk.), never a secret one (sk.). '
+          'Routes the comma already has still show their turns while driving.',
+          style: TextStyle(color: _grey, fontSize: _s(19, 13), height: 1.3)),
+    ];
+    final button = widget.onAddKey == null ? null : _bigButton('Add token in Settings', widget.onAddKey!, primary: true, key: 'navAddKey');
+    Widget card(Widget child, {bool tight = false}) => Container(
+          key: const ValueKey('navNoKeyCard'),
+          padding: full ? EdgeInsets.all(tight ? 16 : 24) : (_phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u)),
+          // covering the whole map, it's solid so the map's own notes don't show through
+          decoration: BoxDecoration(color: full ? const Color(0xFF121314) : _panel, borderRadius: BorderRadius.circular(full || _phone ? 20 : 24 * u)),
+          child: child,
+        );
+    if (!full) {
+      return card(Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ...head,
         SizedBox(height: _s(14, 12)),
-        Text('Navigation needs a Mapbox token',
-            style: TextStyle(color: Colors.white, fontSize: _s(32, 22), fontWeight: FontWeight.bold)),
-        SizedBox(height: _s(12, 8)),
-        Text('The map and place search come from Mapbox, with your own free token.',
-            style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(22, 15), height: 1.3)),
-        SizedBox(height: _s(14, 12)),
-        for (final step in const [
-          '1.  Sign up free at mapbox.com',
-          '2.  Account › Tokens: copy the Default public token (pk.…)',
-          '3.  Settings › Navigation › Mapbox token: paste it',
-        ])
-          Padding(
-            padding: EdgeInsets.only(bottom: _s(8, 8)),
-            child: Text(step, style: TextStyle(color: Colors.white, fontSize: _s(23, 15))),
-          ),
-        SizedBox(height: _s(6, 4)),
-        Text('Use a public token (pk.), never a secret one (sk.). '
-            'Routes the comma already has still show their turns while driving.',
-            style: TextStyle(color: _grey, fontSize: _s(19, 13), height: 1.3)),
-        if (full) const Spacer(),
-        if (widget.onAddKey != null) ...[
-          SizedBox(height: _s(20, 16)),
-          _bigButton('Add token in Settings', widget.onAddKey!, primary: true, key: 'navAddKey'),
-        ],
-      ]),
-    );
+        ...steps(),
+        if (button != null) ...[SizedBox(height: _s(20, 16)), button],
+      ]));
+    }
+    return LayoutBuilder(builder: (_, c) {
+      // sideways the key sits beside the title, not above it, so the notice fits the shorter page
+      final side = c.maxWidth > c.maxHeight;
+      return card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Spacer(),
+        if (side)
+          Row(children: [head[0], const SizedBox(width: 12), Expanded(child: head[2])])
+        else ...head.sublist(0, 3),
+        ...head.sublist(3),
+        SizedBox(height: side ? 8 : 12),
+        ...steps(side ? 4 : 8),
+        const Spacer(),
+        if (button != null) ...[SizedBox(height: side ? 8 : 16), button],
+      ]), tight: side);
+    });
   }
 
   // -- search --

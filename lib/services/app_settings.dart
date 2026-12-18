@@ -190,7 +190,8 @@ class AppSettings extends ChangeNotifier {
     final limit = prefs.getInt(_storageLimitKey);
     storageLimitGb = storageLimitChoices.contains(limit) ? limit! : 10;
     recordExplained = prefs.getBool(_recordExplainedKey) ?? false;
-    recordMethod = prefs.getString(_recordMethodKey) == RecordMethod.stream.name ? RecordMethod.stream : RecordMethod.screen;
+    // the web records the screen only (Settings hides the choice there)
+    recordMethod = !kIsWeb && prefs.getString(_recordMethodKey) == RecordMethod.stream.name ? RecordMethod.stream : RecordMethod.screen;
     navHome = _place(prefs.getString(_navHomeKey));
     navWork = _place(prefs.getString(_navWorkKey));
     navRecents = (prefs.getStringList(_navRecentsKey) ?? const []).map(_place).whereType<Place>().toList();

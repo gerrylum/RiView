@@ -28,6 +28,17 @@ class _FakeFrames implements OverlayFrames {
   void dispose() => disposed = true;
 }
 
+/// the user closes the share sheet
+class _BackedOut extends FakeRecorderPlatform {
+  _BackedOut() : super(dir: '/memory');
+
+  @override
+  Future<String?> saveToVideos(String path, String name) async {
+    calls.add('saveToVideos $name');
+    return '';
+  }
+}
+
 Future<void> _finish(ClipExporter x) async {
   for (var i = 0; i < 2000 && x.running; i++) {
     await Future<void>.delayed(const Duration(milliseconds: 5));
@@ -142,6 +153,19 @@ void main() {
       expect(x.job!.phase, ExportPhase.cancelled);
       expect(platform.calls.last, 'exportEnd cancel');
       expect(platform.calls.where((c) => c.startsWith('saveToVideos')), isEmpty);
+      expect((await store.list()).single.exports, isEmpty);
+    });
+
+    test('backing out of the share sheet cancels, with no note', () async {
+      final c = clip(drive: false);
+      await store.save(c);
+      platform = _BackedOut();
+      final x = make();
+      x.start(c, [ExportKind.recorded]);
+      await _finish(x);
+      expect(x.job!.phase, ExportPhase.cancelled);
+      expect(x.job!.error, isNull);
+      expect(x.job!.saved, isEmpty);
       expect((await store.list()).single.exports, isEmpty);
     });
 

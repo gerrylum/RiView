@@ -2,7 +2,9 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:opview/services/recorder/web_clip_store.dart';
 import 'package:video_player/video_player.dart';
 
 abstract class ClipPlayback implements Listenable {
@@ -21,48 +23,68 @@ abstract class ClipPlayback implements Listenable {
 
 typedef ClipPlaybackFactory = ClipPlayback Function(File video);
 
-ClipPlayback videoPlayerPlayback(File video) => _VideoPlayerPlayback(VideoPlayerController.file(video));
+// on web the clip is in IndexedDB: its controller is made in init(), from a blob: URL
+ClipPlayback videoPlayerPlayback(File video) => _VideoPlayerPlayback(kIsWeb ? null : VideoPlayerController.file(video), video.path);
 
 class _VideoPlayerPlayback extends ChangeNotifier implements ClipPlayback {
-  final VideoPlayerController c;
-  _VideoPlayerPlayback(this.c) {
-    c.addListener(notifyListeners);
+  VideoPlayerController? c;
+  final String path;
+  String? _url;
+  bool _disposed = false;
+  _VideoPlayerPlayback(this.c, this.path) {
+    c?.addListener(notifyListeners);
+  }
+
+  VideoPlayerValue get _v => c?.value ?? const VideoPlayerValue.uninitialized();
+
+  @override
+  Future<void> init() async {
+    if (c == null) {
+      final url = await webClipUrl(path);
+      if (url == null) throw StateError('clip video not found: $path');
+      if (_disposed) {
+        revokeWebClipUrl(url); // closed before the lookup finished
+        return;
+      }
+      _url = url;
+      c = VideoPlayerController.networkUrl(Uri.parse(url))..addListener(notifyListeners);
+    }
+    await c!.initialize();
   }
 
   @override
-  Future<void> init() => c.initialize();
+  Duration get position => _v.position;
 
   @override
-  Duration get position => c.value.position;
+  Duration get duration => _v.duration;
 
   @override
-  Duration get duration => c.value.duration;
+  bool get playing => _v.isPlaying;
 
   @override
-  bool get playing => c.value.isPlaying;
+  bool get ready => _v.isInitialized;
 
   @override
-  bool get ready => c.value.isInitialized;
+  double get aspectRatio => _v.isInitialized ? _v.aspectRatio : 16 / 9;
 
   @override
-  double get aspectRatio => c.value.isInitialized ? c.value.aspectRatio : 16 / 9;
+  Future<void> play() async => c?.play();
 
   @override
-  Future<void> play() => c.play();
+  Future<void> pause() async => c?.pause();
 
   @override
-  Future<void> pause() => c.pause();
+  Future<void> seekTo(Duration d) async => c?.seekTo(d);
 
   @override
-  Future<void> seekTo(Duration d) => c.seekTo(d);
-
-  @override
-  Widget view() => VideoPlayer(c);
+  Widget view() => VideoPlayer(c!);
 
   @override
   Future<void> dispose() async {
-    c.removeListener(notifyListeners);
-    await c.dispose();
+    _disposed = true;
+    c?.removeListener(notifyListeners);
+    await c?.dispose();
+    if (_url != null) revokeWebClipUrl(_url!);
     super.dispose();
   }
 }

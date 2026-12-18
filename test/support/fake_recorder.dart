@@ -91,11 +91,14 @@ class FakeRecorderPlatform implements RecorderPlatform {
   final gone = <String>{};
   /// false: frames fail
   bool exportOk = true;
+  /// the user closes the share sheet without saving (the web)
+  bool backOut = false;
   final frames = <Duration>[];
 
   @override
   Future<String?> saveToVideos(String path, String name) async {
     calls.add('saveToVideos $name');
+    if (backOut) return '';
     return 'content://media/video/${++_uri}';
   }
 

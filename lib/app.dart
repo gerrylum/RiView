@@ -11,6 +11,8 @@ import 'package:opview/services/connection_manager.dart';
 import 'package:opview/services/nav/shared_place.dart';
 import 'package:opview/services/recorder/recorder.dart';
 import 'package:opview/services/recorder/recorder_platform.dart';
+import 'package:opview/services/recorder/web_clip_store.dart';
+import 'package:opview/services/recorder/web_recorder.dart';
 import 'package:opview/services/system_service.dart';
 import 'package:opview/services/web_insets.dart';
 
@@ -70,7 +72,8 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
     _connectionManager.start();
     _settings.load();
     _recorder = Recorder(
-      platform: MethodChannelRecorder(),
+      platform: webRecorderPlatform() ?? MethodChannelRecorder(),
+      store: webClipStore(),
       settings: _settings,
       uiState: _uiState,
       videoTrack: _connectionManager.videoTrackId,

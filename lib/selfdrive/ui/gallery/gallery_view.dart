@@ -2,6 +2,7 @@
 // player. It fills the camera area (the menu and status bar stay). Sizes are in the redesign
 // mockup's pixels, scaled by `unit` (design: claude/oprivview-record-gallery-design.md)
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_player.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
@@ -10,6 +11,7 @@ import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/services/recorder/clip_store.dart';
 import 'package:opview/services/recorder/recorder.dart';
+import 'package:opview/services/recorder/web_clip_store.dart';
 
 enum ClipFilter { all, week, alerts, starred }
 
@@ -161,9 +163,15 @@ class _GalleryViewState extends State<GalleryView> {
     await _load();
   }
 
+  /// the player for [clip], or the grid with null; a finished export's toast closes with the page it was on
+  void _show(Clip? clip) {
+    _rec.exporter.dismiss();  // does nothing while an export runs
+    setState(() => _open = clip);
+  }
+
   /// open [clip] in the player; what's no longer in Videos is forgotten
   Future<void> _openClip(Clip clip) async {
-    setState(() => _open = clip);
+    _show(clip);
     final checked = await _rec.exporter.check(clip);
     if (!mounted || identical(checked, clip)) return;
     setState(() {
@@ -205,13 +213,14 @@ class _GalleryViewState extends State<GalleryView> {
     return Stack(children: [
       Positioned.fill(child: _page()),
       Positioned(
+        // a phone: across the Gallery inside its 16 pt margins, upright or sideways (beside the rail)
+        left: phone ? 16 : null,
         right: phone ? 16 : 24 * u,
         bottom: phone ? 16 : 24 * u,
         child: ExportNote(
           exporter: _rec.exporter,
           unit: u,
           onOpen: (uri) => _rec.platform.openVideo(uri),
-          onShare: _share,
         ),
       ),
     ]);
@@ -227,7 +236,7 @@ class _GalleryViewState extends State<GalleryView> {
         playback: widget.playback,
         settings: _rec.settings,
         mapTiles: widget.mapTiles,
-        onBack: () => setState(() => _open = null),
+        onBack: () => _show(null),
         onStar: (s) => _star(open, s),
         onExport: () => _export(open),
         onShare: open.inVideos ? () => _share(open) : null,
@@ -410,6 +419,10 @@ class _GalleryViewState extends State<GalleryView> {
   Widget _card(Clip clip, DateTime now, bool phone) {
     final u = widget.unit;
     final selected = _selected.contains(clip.id);
+    final placeholder = Container(
+      color: const Color(0xFF1C1D1F),
+      child: Icon(Icons.movie_outlined, color: const Color(0xFF5A5B5E), size: 48 * u),
+    );
     return InkWell(
       key: ValueKey('clip_${clip.id}'),
       onTap: () {
@@ -433,14 +446,13 @@ class _GalleryViewState extends State<GalleryView> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(16 * u),
               child: Stack(fit: StackFit.expand, children: [
-                Image.file(
-                  clip.thumbnail,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(
-                    color: const Color(0xFF1C1D1F),
-                    child: Icon(Icons.movie_outlined, color: const Color(0xFF5A5B5E), size: 48 * u),
-                  ),
-                ),
+                // the web: made from the clip's video once and kept in IndexedDB (its paths aren't real files)
+                kIsWeb
+                    ? FutureBuilder(
+                        future: webClipThumbnail(clip.video.path),
+                        builder: (_, s) => s.data == null ? placeholder : Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true),
+                      )
+                    : Image.file(clip.thumbnail, fit: BoxFit.cover, errorBuilder: (_, __, ___) => placeholder),
                 Positioned(right: 10 * u, bottom: 10 * u, child: _badge(formatRecordingTime(clip.duration), const Color(0xBF000000), phone)),
                 if (clip.inVideos)
                   Positioned(

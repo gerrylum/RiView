@@ -50,7 +50,8 @@ abstract class RecorderPlatform {
 
   // -- Export to Videos (ClipExporter.kt; claude/riview-export-to-videos-design.md) --
 
-  /// copy [path] into Android's Videos (Movies/RiView) as [name]; its content uri, or null
+  /// copy [path] into Android's Videos (Movies/RiView) as [name]; its content uri, null if it failed,
+  /// or '' if the user backed out (the web's share sheet closed)
   Future<String?> saveToVideos(String path, String name);
 
   /// start a clip ([video]) with its overlay drawn in, [width] x [height] at [fps]; false if it can't

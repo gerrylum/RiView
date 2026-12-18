@@ -6,6 +6,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:opview/common/transformations.dart' show FrameTransform;
@@ -200,7 +201,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
       final text = j != null && mine
           ? 'Exporting… ${(j.progress * 100).floor()}%'
           : widget.clip.inVideos
-              ? '⤓ In Videos ✓'
+              ? kIsWeb ? '⤓ In Photos ✓' : '⤓ In Videos ✓'
               : '⤓ Export';
       return galleryButton(u, text, widget.onExport,
           key: const ValueKey('clipExport'), fill: widget.clip.inVideos || mine ? null : _shareBlue, tall: tall);
@@ -286,7 +287,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
 
   /// what the scrubber's colours mean
   Widget _legend(double u) {
-    return Wrap(spacing: 26 * u, children: [
+    return Wrap(spacing: 26 * u, runSpacing: _phone ? 8 : 0, children: [
       for (final (c, t) in const [
         (scrubDisengaged, 'disengaged'),
         (scrubAlert, 'alert'),
@@ -301,11 +302,50 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
     ]);
   }
 
+  /// a 44 pt square icon button (a phone's Share and Delete)
+  Widget _iconButton(double u, IconData icon, String label, VoidCallback onTap, {required Key key, Color? fill}) {
+    return Tooltip(
+      message: label,
+      child: Material(
+        color: fill ?? const Color(0xFF2E3034),  // galleryButton's grey
+        borderRadius: BorderRadius.circular(12 * u),
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12 * u),
+          child: SizedBox.square(dimension: 44, child: Icon(icon, color: Colors.white, size: 22)),
+        ),
+      ),
+    );
+  }
+
+  /// a phone's actions: Star and Export sized to their labels (Export's cut short with … if it
+  /// must), then Share and Delete as icons, 12 pt apart
+  Widget _phoneActions(double u) {
+    final clip = widget.clip;
+    return Row(children: [
+      galleryButton(u, clip.starred ? '★ Starred' : '☆ Star', () => widget.onStar(!clip.starred),
+          key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null, tall: true),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: DefaultTextStyle.merge(overflow: TextOverflow.ellipsis, child: _exportButton(u, tall: true)),
+        ),
+      ),
+      if (widget.onShare != null) ...[
+        const SizedBox(width: 12),
+        _iconButton(u, Icons.ios_share, 'Share', widget.onShare!, key: const ValueKey('clipShare'), fill: _shareBlue),
+      ],
+      const SizedBox(width: 12),
+      _iconButton(u, Icons.delete_outline, 'Delete', widget.onDelete, key: const ValueKey('clipDelete')),
+    ]);
+  }
+
   /// a phone held upright, on the 16 pt margin: back above the date, the video at the top with
   /// the scrubber under it, and the clip's actions as big buttons at the bottom, by the thumb
   Widget _upright(double u) {
     final clip = widget.clip;
-    Widget action(Widget b) => Expanded(child: b);
     return Container(
       key: const ValueKey('clipPlayer'),
       color: const Color(0xFF0E0F10),  // the app's own background (shellBarColor)
@@ -327,24 +367,18 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
         Text('${formatRecordingTime(clip.duration)} · ${formatBytes(clip.bytes)}',
             style: const TextStyle(color: Color(0xFF8C8C8C), fontSize: 15, height: 1.0)),
         const SizedBox(height: 16),
-        _videoBox(u),
-        const SizedBox(height: 12),
-        _scrubberRow(u),
-        const SizedBox(height: 8),
-        _legend(u),
-        const Spacer(),
-        Row(children: [
-          action(galleryButton(u, clip.starred ? '★ Starred' : '☆ Star', () => widget.onStar(!clip.starred),
-              key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null, tall: true)),
-          const SizedBox(width: 8),
-          action(_exportButton(u, tall: true)),
-          if (widget.onShare != null) ...[
-            const SizedBox(width: 8),
-            action(galleryButton(u, 'Share…', widget.onShare!, key: const ValueKey('clipShare'), color: Colors.white, fill: _shareBlue, tall: true)),
-          ],
-          const SizedBox(width: 8),
-          action(galleryButton(u, 'Delete', widget.onDelete, key: const ValueKey('clipDelete'), tall: true)),
-        ]),
+        // the video shrinks to the room left: a whole-screen recording (iPhone) is taller than the phone
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Flexible(child: Align(heightFactor: 1, child: _videoBox(u))),
+            const SizedBox(height: 12),
+            _scrubberRow(u),
+            const SizedBox(height: 12),
+            _legend(u),
+          ]),
+        ),
+        const SizedBox(height: 24),
+        _phoneActions(u),
       ]),
     );
   }
@@ -356,6 +390,30 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
     if (MediaQuery.sizeOf(context).width < 1000 * u) return _upright(u);
     // a phone held sideways: the 16 pt margin and finger-sized buttons
     final side = isPhoneScreen(MediaQuery.sizeOf(context));
+    final actions = Row(mainAxisSize: MainAxisSize.min, children: [
+      if (_replay != null) ...[
+        galleryButton(u, _overlay ? 'Overlay' : 'Camera only', () {
+          setState(() => _overlay = !_overlay);
+          _changed();
+        }, key: const ValueKey('clipOverlayToggle'), color: _overlay ? null : const Color(0xFF9A9A9A), tall: side),
+        SizedBox(width: 12 * (side ? 1 : u)),
+      ],
+      galleryButton(u, clip.starred ? '★ Starred' : '☆ Star', () => widget.onStar(!clip.starred),
+          key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null, tall: side),
+      SizedBox(width: 12 * (side ? 1 : u)),
+      // a phone: Export's label is cut short with … rather than the row shrunk
+      side ? Flexible(child: DefaultTextStyle.merge(overflow: TextOverflow.ellipsis, child: _exportButton(u, tall: true))) : _exportButton(u),
+      if (widget.onShare != null) ...[
+        SizedBox(width: 12 * (side ? 1 : u)),
+        side
+            ? _iconButton(u, Icons.ios_share, 'Share', widget.onShare!, key: const ValueKey('clipShare'), fill: _shareBlue)
+            : galleryButton(u, 'Share…', widget.onShare!, key: const ValueKey('clipShare'), color: Colors.white, fill: _shareBlue),
+      ],
+      SizedBox(width: 12 * (side ? 1 : u)),
+      side
+          ? _iconButton(u, Icons.delete_outline, 'Delete', widget.onDelete, key: const ValueKey('clipDelete'))
+          : galleryButton(u, 'Delete', widget.onDelete, key: const ValueKey('clipDelete')),
+    ]);
     return Container(
       key: const ValueKey('clipPlayer'),
       color: const Color(0xFF0E0F10),  // the app's own background (shellBarColor)
@@ -393,37 +451,15 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
               ),
             SizedBox(width: side ? 12 : 16 * u),
             Flexible(
-              flex: 2,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (_replay != null) ...[
-                    galleryButton(u, _overlay ? 'Overlay' : 'Camera only', () {
-                      setState(() => _overlay = !_overlay);
-                      _changed();
-                    }, key: const ValueKey('clipOverlayToggle'), color: _overlay ? null : const Color(0xFF9A9A9A), tall: side),
-                    SizedBox(width: side ? 8 : 12 * u),
-                  ],
-                  galleryButton(u, clip.starred ? '★ Starred' : '☆ Star', () => widget.onStar(!clip.starred),
-                      key: const ValueKey('clipStar'), color: clip.starred ? _starColor : null, tall: side),
-                  SizedBox(width: side ? 8 : 12 * u),
-                  _exportButton(u, tall: side),
-                  if (widget.onShare != null) ...[
-                    SizedBox(width: side ? 8 : 12 * u),
-                    galleryButton(u, 'Share…', widget.onShare!, key: const ValueKey('clipShare'), color: Colors.white, fill: _shareBlue, tall: side),
-                  ],
-                  SizedBox(width: side ? 8 : 12 * u),
-                  galleryButton(u, 'Delete', widget.onDelete, key: const ValueKey('clipDelete'), tall: side),
-                ]),
-              ),
+              flex: side ? 3 : 2,  // a phone: more room for the actions, so Export's label is rarely cut short
+              child: side ? actions : FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: actions),
             ),
           ]),
           SizedBox(height: side ? 8 : 14 * u),
           Expanded(child: Center(child: _videoBox(u))),
           SizedBox(height: side ? 8 : 14 * u),
           _scrubberRow(u),
-          SizedBox(height: side ? 8 : 8 * u),
+          SizedBox(height: side ? 12 : 8 * u),
           _legend(u),
         ],
       ),

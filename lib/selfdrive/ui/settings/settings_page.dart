@@ -468,10 +468,11 @@ class _SettingsPageState extends State<SettingsPage> {
             RecordState.buffering => 'keeping the last ${recordBufferLabel(s.recordBufferSeconds)}',
             RecordState.off => s.recordMethod == RecordMethod.stream
                 ? (st.isConnected ? 'waiting for the camera' : 'off until connected')
-                : (r.declined ? 'not allowed this launch' : 'off'),
+                : (r.declined ? (kIsWeb ? 'off until you tap Record' : 'not allowed this launch') : 'off'),
           };
     final stream = s.recordMethod == RecordMethod.stream;
     return _columns([
+      if (!kIsWeb) // the web only records the screen
       _cardBox('HOW CLIPS ARE RECORDED', [
         _choices<RecordMethod>('recordMethod', RecordMethod.values, s.recordMethod,
             (m) => m == RecordMethod.stream ? '${recordMethodLabel(m)} (beta)' : recordMethodLabel(m), s.setRecordMethod),
@@ -482,11 +483,15 @@ class _SettingsPageState extends State<SettingsPage> {
               : 'What\'s on screen, overlay included. Android asks each time RiView starts'),
       _cardBox('KEEP THE LAST', [
         _choices<int>('recordBuffer', recordBufferChoices, s.recordBufferSeconds, recordBufferLabel, s.setRecordBufferSeconds),
-      ], sub: 'Saved with the clip when you tap Record. Off records only from the tap'),
+      ],
+          sub: kIsWeb
+              // iOS shows its recording indicator for as long as the buffer keeps the capture running
+              ? 'Saved with the clip when you tap Record, so iOS keeps recording between clips. Off stops it with each clip'
+              : 'Saved with the clip when you tap Record. Off records only from the tap'),
       _cardBox('STORAGE LIMIT', [
         _choices<int>('storageLimit', storageLimitChoices, s.storageLimitGb, (gb) => '$gb GB', s.setStorageLimitGb),
       ], sub: 'Over it the oldest unstarred clips are removed; starred clips are kept'),
-      _cardBox('ON THE HEAD UNIT', [
+      _cardBox(kIsWeb ? 'ON THIS PHONE' : 'ON THE HEAD UNIT', [
         _valueRow('Clips', clips == null ? '…' : '${clips.length} · ${formatBytes(bytes)}', key: 'recordingClips'),
         _valueRow(stream ? 'Camera recording' : 'Screen recording', state,
             color: r == null || r.state == RecordState.off ? _value : _green, key: 'recordingState'),

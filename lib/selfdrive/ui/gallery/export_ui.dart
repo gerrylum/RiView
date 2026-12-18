@@ -1,9 +1,10 @@
 // Export to Videos in the Gallery (design: claude/riview-export-to-videos-design.md; mockups
 // export-*.png): the sheet that picks what to export, the note that follows it (progress, then
-// Saved with Open in Gallery app and Share…) and the picker when both versions are in Videos.
+// a Saved toast with Open in Gallery app) and the picker when both versions are in Videos.
 // Sizes are in the redesign mockup's pixels, scaled by `unit`
 
-import 'dart:math' show min;
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/gallery/gallery_view.dart' show formatClipDate, galleryButton, galleryFont;
@@ -13,9 +14,20 @@ import 'package:opview/services/recorder/clip_export.dart';
 import 'package:opview/services/recorder/clip_store.dart';
 
 const exportBlue = Color(0xFF3D8DF5);
-const _savedGreen = Color(0xFF1F9A45);
 const _panel = Color(0xFF1C1D20);
 const _grey = Color(0xFF9A9A9A);
+
+/// the app the exports land in: the iPhone's Photos on the web
+final String _videosApp = kIsWeb ? 'Photos' : 'Videos';
+
+/// how long the Saved toast stays
+const exportToastTime = Duration(seconds: 5);
+
+// the Saved toast: a subtle green (white text 14:1 on it, its edge 3:1 against the page)
+const _successFill = Color(0xFF14301F);
+const _successEdge = Color(0xFF2F6B47);
+const _successButton = Color(0xFF1E4A31);
+const _successCheck = Color(0xFF34C759);
 
 /// [phone]: at least 44 pt, the primary button's 17 pt label
 Widget _blueButton(double u, String text, VoidCallback onTap, {Key? key, bool phone = false}) => Material(
@@ -134,11 +146,11 @@ class _ExportSheetState extends State<_ExportSheet> {
     final phone = isPhoneScreen(MediaQuery.sizeOf(context));
     double font(double px) => galleryFont(px, u, phone);
     final names = [for (final k in ExportKind.values) if (_kinds.contains(k)) exportName(clip, k)];
-    String? inVideos(ExportKind k) => clip.exports.containsKey(k) ? 'in Videos ✓' : null;
+    String? inVideos(ExportKind k) => clip.exports.containsKey(k) ? 'in $_videosApp ✓' : null;
     return _sheet(u, key: const ValueKey('exportSheet'), children: [
-      Text('Export to Videos', style: TextStyle(color: Colors.white, fontSize: font(32), fontWeight: FontWeight.bold)),
+      Text('Export to $_videosApp', style: TextStyle(color: Colors.white, fontSize: font(32), fontWeight: FontWeight.bold)),
       SizedBox(height: 8 * u),
-      Text('${formatClipDate(clip.start, DateTime.now())} · ${formatRecordingTime(clip.duration)} · saved to the Android Gallery, ready to share from there',
+      Text('${formatClipDate(clip.start, DateTime.now())} · ${formatRecordingTime(clip.duration)} · saved to ${kIsWeb ? 'Photos' : 'the Android Gallery'}, ready to share from there',
           style: TextStyle(color: _grey, fontSize: font(21))),
       SizedBox(height: 20 * u),
       _option(u, phone,
@@ -175,7 +187,7 @@ class _ExportSheetState extends State<_ExportSheet> {
       ]),
       SizedBox(height: 16 * u),
       if (names.isNotEmpty)
-        Text('Saved in Videos › RiView as ${names.join(', ')}', style: TextStyle(color: _grey, fontSize: font(19))),
+        Text('Saved in ${kIsWeb ? 'Photos' : 'Videos › RiView'} as ${names.join(', ')}', style: TextStyle(color: _grey, fontSize: font(19))),
       SizedBox(height: 22 * u),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
         galleryButton(u, 'Cancel', () => Navigator.of(context).pop(), key: const ValueKey('exportSheetCancel'), tall: phone),
@@ -207,7 +219,7 @@ Future<ExportKind?> showSharePicker(BuildContext context, Clip clip, double u) {
         builder: (context, setState) => _sheet(u, key: const ValueKey('sharePicker'), children: [
           Text('Share which video?', style: TextStyle(color: Colors.white, fontSize: font(32), fontWeight: FontWeight.bold)),
           SizedBox(height: 8 * u),
-          Text('Both are in Videos › RiView', style: TextStyle(color: _grey, fontSize: font(21))),
+          Text(kIsWeb ? 'Both are in Photos' : 'Both are in Videos › RiView', style: TextStyle(color: _grey, fontSize: font(21))),
           SizedBox(height: 20 * u),
           for (final k in kinds)
             _option(u, phone,
@@ -229,14 +241,54 @@ Future<ExportKind?> showSharePicker(BuildContext context, Clip clip, double u) {
   );
 }
 
-/// the note at the bottom right while an export runs, and when it's done
-class ExportNote extends StatelessWidget {
+/// the note at the bottom right while an export runs, and the toast when it's done
+class ExportNote extends StatefulWidget {
   final ClipExporter exporter;
   final double unit;
   final void Function(String uri) onOpen;
-  final void Function(Clip clip) onShare;
 
-  const ExportNote({super.key, required this.exporter, required this.unit, required this.onOpen, required this.onShare});
+  const ExportNote({super.key, required this.exporter, required this.unit, required this.onOpen});
+
+  @override
+  State<ExportNote> createState() => _ExportNoteState();
+}
+
+class _ExportNoteState extends State<ExportNote> {
+  Timer? _timer;
+  ExportJob? _timed;
+
+  ClipExporter get exporter => widget.exporter;
+
+  @override
+  void initState() {
+    super.initState();
+    exporter.addListener(_sync);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    exporter.removeListener(_sync);
+    _timer?.cancel();
+    // leaving the Gallery closes a finished note for good (after this frame: the tree is locked now)
+    final j = exporter.job;
+    if (j != null && !j.running) scheduleMicrotask(() => exporter.job == j ? exporter.dismiss() : null);
+    super.dispose();
+  }
+
+  /// a toast (saved, or not saved) goes by itself after a while; a new job (or none) drops the old timer
+  void _sync() {
+    final j = exporter.job;
+    final done = j != null && (j.phase == ExportPhase.done || j.backedOut) ? j : null;
+    if (done == _timed) return;
+    _timer?.cancel();
+    _timed = done;
+    _timer = done == null
+        ? null
+        : Timer(exportToastTime, () {
+            if (exporter.job == done) exporter.dismiss();
+          });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -244,34 +296,86 @@ class ExportNote extends StatelessWidget {
       listenable: exporter,
       builder: (context, _) {
         final j = exporter.job;
-        if (j == null || j.phase == ExportPhase.cancelled) return const SizedBox.shrink();
-        final u = unit;
-        final phone = isPhoneScreen(MediaQuery.sizeOf(context));
-        return Container(
-          key: const ValueKey('exportNote'),
-          // a phone: no wider than the screen inside its 16 pt margins
-          width: phone ? min(640 * u, MediaQuery.sizeOf(context).width - 32) : 640 * u,
-          padding: EdgeInsets.fromLTRB(26 * u, 22 * u, 26 * u, 20 * u),
-          decoration: BoxDecoration(
-            color: _panel,
-            borderRadius: BorderRadius.circular(22 * u),
-            border: Border.all(color: j.phase == ExportPhase.done ? _savedGreen : const Color(0xFF2C2E32), width: 2 * u),
-            boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 40)],
+        // the iPhone's share sheet opens at once: no saving note before it
+        final shown = j != null && (j.phase == ExportPhase.cancelled ? j.backedOut : !(kIsWeb && j.running));
+        return AnimatedSwitcher(
+          // a short slide in from the right with a fade, and back out the same way; none with Reduce Motion
+          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, a) => FadeTransition(
+            opacity: a,
+            child: SlideTransition(position: Tween(begin: const Offset(0.12, 0), end: Offset.zero).animate(a), child: child),
           ),
-          child: switch (j.phase) {
-            ExportPhase.running => _running(j, u, phone),
-            ExportPhase.done => _done(j, u, phone),
-            _ => _failed(j, u, phone),
-          },
+          layoutBuilder: (current, previous) =>
+              Stack(alignment: Alignment.bottomRight, fit: StackFit.passthrough, children: [...previous, if (current != null) current]),
+          // one key per job: saving turns into saved in place, without sliding again
+          child: shown ? KeyedSubtree(key: ObjectKey(j), child: _note(context, j)) : const SizedBox.shrink(),
         );
       },
     );
   }
 
+  Widget _note(BuildContext context, ExportJob j) {
+    final u = widget.unit;
+    final phone = isPhoneScreen(MediaQuery.sizeOf(context));
+    final saved = j.phase == ExportPhase.done;
+    // the saved and not-saved toasts are compact; head units keep the big card while saving
+    final toast = saved || j.backedOut;
+    // a phone: the app's own note (snackBarTheme in app.dart), the same size saving and saved, upright and sideways
+    final note = Theme.of(context).snackBarTheme;
+    final radius = phone ? 14.0 : 18 * u;
+    return Container(
+      key: const ValueKey('exportNote'),
+      // a phone: the Gallery's width inside its 16 pt margins (gallery_view.dart places it)
+      width: phone ? null : 640 * u,
+      padding: phone
+          ? const EdgeInsets.fromLTRB(16, 12, 12, 12)
+          : toast
+              ? EdgeInsets.fromLTRB(22 * u, 14 * u, 14 * u, 14 * u)
+              : EdgeInsets.fromLTRB(26 * u, 22 * u, 26 * u, 20 * u),
+      decoration: saved
+          ? BoxDecoration(color: _successFill, borderRadius: BorderRadius.circular(radius), border: Border.all(color: _successEdge))
+          : phone || toast
+              ? ShapeDecoration(
+                  color: note.backgroundColor ?? _panel,
+                  shape: note.shape ?? RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
+                )
+              : BoxDecoration(
+                  color: _panel,
+                  borderRadius: BorderRadius.circular(22 * u),
+                  border: Border.all(color: const Color(0xFF2C2E32), width: 2 * u),
+                  boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 40)],
+                ),
+      child: j.backedOut
+          ? _notSaved(u, phone)
+          : switch (j.phase) {
+              ExportPhase.running => phone ? _runningPhone(j) : _running(j, u, phone),
+              ExportPhase.done => _done(context, j, u, phone),
+              _ => _failed(j, u, phone),
+            },
+    );
+  }
+
+  /// the share sheet was closed without saving: a small note, no button
+  Widget _notSaved(double u, bool phone) => Row(children: [
+        Icon(Icons.info_outline, color: _grey, size: phone ? 22 : 30 * u),
+        SizedBox(width: phone ? 12 : 16 * u),
+        Expanded(
+          child: Padding(
+            // the saved toast's height without its button
+            padding: EdgeInsets.symmetric(vertical: phone ? 10 : 12 * u),
+            child: Text('Not saved to $_videosApp',
+                key: const ValueKey('exportNotSaved'),
+                style: TextStyle(color: Colors.white, fontSize: phone ? 15 : galleryFont(22, u, false), fontWeight: FontWeight.w500)),
+          ),
+        ),
+      ]);
+
   Widget _running(ExportJob j, double u, bool phone) {
     double font(double px) => galleryFont(px, u, phone);
     final k = j.current;
-    final title = k == ExportKind.overlay ? 'Exporting with the overlay' : 'Saving to Videos';
+    final title = k == ExportKind.overlay ? 'Exporting with the overlay' : 'Saving to $_videosApp';
     final saved = [for (final s in j.saved.keys) '${exportKindLabel(s)}: saved ✓'];
     final status = j.waiting
         ? 'Waiting for Record to finish the clip'
@@ -306,37 +410,83 @@ class ExportNote extends StatelessWidget {
     ]);
   }
 
-  Widget _done(ExportJob j, double u, bool phone) {
-    double font(double px) => galleryFont(px, u, phone);
-    final kinds = j.saved.keys.toList();
-    final what = kinds.length == 1
-        ? (kinds.single == ExportKind.recorded ? exportName(j.clip, ExportKind.recorded) : exportKindLabel(kinds.single).toLowerCase())
-        : '${kinds.length} videos · ${kinds.map((k) => exportKindLabel(k).toLowerCase()).join(', ')}';
-    // the overlay one first, as in the share picker
-    final first = j.saved[ExportKind.overlay] ?? j.saved.values.first;
+  /// a phone: saving in the same shape as the Saved toast, the title and Cancel over a thin bar
+  Widget _runningPhone(ExportJob j) {
+    final k = j.current;
+    final title = j.waiting
+        ? 'Waiting for Record to finish'
+        : k == ExportKind.overlay
+            ? (j.left == null ? 'Exporting with the overlay…' : 'Exporting · about ${formatTimeLeft(j.left!)} left')
+            : 'Saving to $_videosApp…';
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        Container(
-          width: 44 * u,
-          height: 44 * u,
-          decoration: const BoxDecoration(color: _savedGreen, shape: BoxShape.circle),
-          child: Icon(Icons.check, color: Colors.white, size: 30 * u),
-        ),
-        SizedBox(width: 14 * u),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Saved to Videos › RiView', style: TextStyle(color: Colors.white, fontSize: font(25), fontWeight: FontWeight.bold)),
-            SizedBox(height: 4 * u),
-            Text(what, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _grey, fontSize: font(20))),
-          ]),
+          child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
         ),
+        const SizedBox(width: 12),
+        _toastButton('Cancel', exporter.cancel, const Color(0xFF3A3B3F), key: const ValueKey('exportCancel')),
       ]),
-      SizedBox(height: 18 * u),
-      Wrap(alignment: WrapAlignment.end, spacing: 12 * u, runSpacing: 10 * u, children: [
-        galleryButton(u, 'OK', exporter.dismiss, key: const ValueKey('exportOk'), tall: phone),
-        galleryButton(u, 'Open in Gallery app', () => onOpen(first), key: const ValueKey('exportOpen'), tall: phone),
-        _blueButton(u, 'Share…', () => onShare(j.clip.copyWith(exports: {...j.clip.exports, ...j.saved})), key: const ValueKey('exportShare'), phone: phone),
-      ]),
+      const SizedBox(height: 10),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(2),
+        child: LinearProgressIndicator(
+          key: const ValueKey('exportProgress'),
+          value: j.progress,
+          minHeight: 4,
+          color: exportBlue,
+          backgroundColor: const Color(0xFF3A3B3F),
+        ),
+      ),
+    ]);
+  }
+
+  /// the toasts' one button: 44 pt tall, filled, white label
+  Widget _toastButton(String text, VoidCallback onTap, Color fill, {Key? key, double u = 1, bool phone = true}) => Material(
+        color: fill,
+        borderRadius: BorderRadius.circular(phone ? 10 : 12 * u),
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(phone ? 10 : 12 * u),
+          child: Container(
+            constraints: BoxConstraints(minHeight: phone ? 44 : 56 * u),
+            alignment: Alignment.center,
+            padding: EdgeInsets.symmetric(horizontal: phone ? 14 : 20 * u),
+            child: Text(text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white, fontSize: phone ? 15 : galleryFont(21, u, false), fontWeight: FontWeight.w600, height: 1.15)),
+          ),
+        ),
+      );
+
+  Widget _done(BuildContext context, ExportJob j, double u, bool phone) {
+    double font(double px) => galleryFont(px, u, phone);
+    // the overlay one first, as in the share picker
+    final first = j.saved[ExportKind.overlay] ?? j.saved.values.first;
+    return Row(children: [
+      Container(
+        width: phone ? 24 : 32 * u,
+        height: phone ? 24 : 32 * u,
+        decoration: const BoxDecoration(color: _successCheck, shape: BoxShape.circle),
+        child: Icon(Icons.check, color: _successFill, size: phone ? 16 : 22 * u),
+      ),
+      SizedBox(width: phone ? 12 : 16 * u),
+      Expanded(
+        child: Text(kIsWeb ? 'Saved to Photos' : 'Saved to Videos › RiView',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.white, fontSize: phone ? 15 : font(22), fontWeight: phone ? FontWeight.w600 : FontWeight.bold)),
+      ),
+      SizedBox(width: phone ? 12 : 16 * u),
+      // at most half the toast, its label on two lines if it must be (a narrow phone upright)
+      Flexible(
+        child: _toastButton(kIsWeb ? 'Open in Photos' : 'Open in Gallery app', () {
+          widget.onOpen(first);
+          exporter.dismiss();
+        }, _successButton, key: const ValueKey('exportOpen'), u: u, phone: phone),
+      ),
     ]);
   }
 

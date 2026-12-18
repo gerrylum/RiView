@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_player.dart';
+import 'package:opview/selfdrive/ui/gallery/export_ui.dart' show exportToastTime;
 import 'package:opview/selfdrive/ui/gallery/gallery_view.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
+import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
@@ -37,7 +39,7 @@ class FakePlayback extends ChangeNotifier implements ClipPlayback {
   }
 
   @override
-  double get aspectRatio => 1770 / 1000;
+  double aspectRatio = 1770 / 1000;
 
   @override
   Future<void> play() async {
@@ -80,6 +82,9 @@ Future<void> _io(WidgetTester tester) async {
     await tester.pump();
   }
 }
+
+/// a toast's slide in or out, and a little over
+const _slide = Duration(milliseconds: 300);
 
 void _screen(WidgetTester tester, double w, double h) {
   tester.view.physicalSize = Size(w, h);
@@ -210,6 +215,75 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a phone held upright, a whole-screen iPhone clip: the video shrinks so the actions stay on screen', (tester) async {
+      playback.aspectRatio = 1290 / 2796;
+      await show(tester, w: 393, h: 700, unit: 393 / 640);
+      await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_')).first);
+      await _io(tester);
+      final scrubber = tester.getRect(find.byKey(const ValueKey('clipScrubber')));
+      final delete = tester.getRect(find.byKey(const ValueKey('clipDelete')));
+      expect(delete.top, greaterThan(scrubber.bottom));
+      expect(delete.bottom, closeTo(700 - 16, 0.5));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a phone: Star and Export sized to their labels, Share and Delete 44 pt icons, the legend clear of them', (tester) async {
+      // the longest labels: starred, and in Videos (so Share shows)
+      final start = DateTime.now();
+      await store.save(Clip(
+          video: File('/memory/${start.millisecondsSinceEpoch}.mp4'),
+          start: start,
+          duration: const Duration(seconds: 60),
+          starred: true,
+          exports: const {ExportKind.recorded: 'content://videos/1'}));
+      for (final saved in [false, true]) {
+        for (final aspect in [16 / 9, 1290 / 2796]) {
+          for (final (w, h) in const [(375.0, 667.0), (393.0, 700.0), (844.0, 390.0)]) {
+            final why = 'saved $saved, aspect ${aspect.toStringAsFixed(2)}, ${w}x$h';
+            await tester.pumpWidget(const SizedBox());  // a fresh gallery, the player closed
+            playback = FakePlayback()..aspectRatio = aspect;
+            await show(tester, w: w, h: h, unit: h > w ? w / 640 : 390 / 640);
+            final cards = find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_'));
+            await tester.tap(saved ? find.byKey(ValueKey('clip_${start.millisecondsSinceEpoch}')) : cards.at(1));
+            await _io(tester);
+            expect(tester.takeException(), isNull, reason: why);
+            expect(find.text(saved ? '⤓ In Videos ✓' : '⤓ Export'), findsOneWidget, reason: why);
+            final star = tester.getRect(find.byKey(const ValueKey('clipStar')));
+            final export = tester.getRect(find.byKey(const ValueKey('clipExport')));
+            final delete = tester.getRect(find.byKey(const ValueKey('clipDelete')));
+            expect(delete.size, const Size(44, 44), reason: why);
+            expect(find.byIcon(Icons.delete_outline), findsOneWidget, reason: why);
+            expect(find.byTooltip('Delete'), findsOneWidget, reason: why);
+            expect(star.height, 44, reason: why);
+            expect(export.left - star.right, 12, reason: why);
+            // (sideways they're in the top row, not shrunk to fit: still 44 pt)
+            expect(delete.right, lessThanOrEqualTo(w - 16 + 0.5), reason: why);
+            if (saved) {
+              final share = tester.getRect(find.byKey(const ValueKey('clipShare')));
+              expect(share.size, const Size(44, 44), reason: why);
+              expect(find.byTooltip('Share'), findsOneWidget, reason: why);
+              expect(delete.left - share.right, 12, reason: why);
+              expect(share.left, greaterThanOrEqualTo(export.right + 12), reason: why);
+            } else {
+              expect(find.byKey(const ValueKey('clipShare')), findsNothing, reason: why);
+            }
+            final legend = tester.getRect(find.ancestor(of: find.text('from before Record'), matching: find.byType(Wrap)));
+            final scrubber = tester.getRect(find.byKey(const ValueKey('clipScrubber')));
+            expect(legend.top - scrubber.bottom, greaterThanOrEqualTo(12), reason: why);
+            if (h > w) {
+              // upright: the actions along the bottom, the legend well above them
+              expect(delete.bottom, closeTo(h - 16, 0.5), reason: why);
+              expect(delete.right, closeTo(w - 16, 0.5), reason: why);
+              expect(star.left, 16, reason: why);
+              expect(delete.top - legend.bottom, greaterThanOrEqualTo(24), reason: why);
+            } else {
+              expect(legend.bottom, lessThanOrEqualTo(h - 8 + 0.5), reason: why);
+            }
+          }
+        }
+      }
+    });
+
     testWidgets('filters', (tester) async {
       await show(tester);
       await tester.tap(find.byKey(const ValueKey('galleryFilter_alerts')));
@@ -325,11 +399,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('clipShare')));
       await _io(tester);
       expect(platform.calls.last, startsWith('shareVideo content://'));
+      // the toast: no OK or Share… of its own (Share… is in the player)
+      expect(find.byKey(const ValueKey('exportOk')), findsNothing);
+      expect(find.byKey(const ValueKey('exportShare')), findsNothing);
+      expect(find.text('Open in Gallery app'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('exportOpen')));
       expect(platform.calls.last, startsWith('openVideo content://'));
-      await tester.tap(find.byKey(const ValueKey('exportOk')));
       await tester.pump();
-      expect(find.byKey(const ValueKey('exportNote')), findsNothing);
+      await tester.pump(_slide);
+      expect(find.byKey(const ValueKey('exportNote')), findsNothing);  // Open closes it too
       // back in the grid: marked
       await tester.tap(find.byKey(const ValueKey('clipBack')));
       await _io(tester);
@@ -375,6 +453,102 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('sharePickerGo')));
       await tester.pumpAndSettle();
       expect(platform.calls.last, startsWith('shareVideo content://'));
+      // the Saved toast goes by itself
+      expect(find.byKey(const ValueKey('exportNote')), findsOneWidget);
+      await tester.pump(exportToastTime);
+      await tester.pump(_slide);
+      expect(find.byKey(const ValueKey('exportNote')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the Saved toast fits a phone either way up and a head unit', (tester) async {
+      // a different clip each time: one in Videos already would just open
+      for (final (i, (w, h, unit)) in const [(375.0, 667.0, 375 / 640), (1770.0, 916.0, 1.0), (844.0, 390.0, 844 / 1770)].indexed) {
+        final why = '${w}x$h';
+        final phone = isPhoneScreen(Size(w, h));
+        await tester.pumpWidget(const SizedBox());
+        playback = FakePlayback();
+        await show(tester, w: w, h: h, unit: unit);
+        await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_')).at(i));
+        await _io(tester);
+        await tester.tap(find.byKey(const ValueKey('clipExport')));
+        await _io(tester);
+        await _io(tester);
+        await tester.pump(_slide);  // in place once it has slid in
+        expect(find.text('Saved to Videos › RiView'), findsOneWidget, reason: why);
+        expect(tester.takeException(), isNull, reason: why);
+        final note = tester.getRect(find.byKey(const ValueKey('exportNote')));
+        final open = tester.getRect(find.byKey(const ValueKey('exportOpen')));
+        expect(note.left, greaterThanOrEqualTo(0), reason: why);
+        expect(open.right, lessThanOrEqualTo(note.right), reason: why);
+        if (phone) {
+          // across the Gallery inside its 16 pt margins, upright and sideways
+          expect(note.left, 16, reason: why);
+          expect(note.right, w - 16, reason: why);
+          expect(open.height, greaterThanOrEqualTo(44), reason: why);
+          // room around Open: 12 pt from the title and from the toast's edges
+          final title = tester.getRect(find.text('Saved to Videos › RiView'));
+          expect(open.left - title.right, greaterThanOrEqualTo(12), reason: why);
+          expect(note.right - open.right, greaterThanOrEqualTo(12), reason: why);
+          expect(open.top - note.top, greaterThanOrEqualTo(12), reason: why);
+          expect(note.bottom - open.bottom, greaterThanOrEqualTo(12), reason: why);
+        } else {
+          expect(note.right, lessThanOrEqualTo(w), reason: why);
+        }
+        await tester.tap(find.byKey(const ValueKey('exportOpen')));
+        await tester.pump();
+        await tester.pump(_slide);
+        expect(find.byKey(const ValueKey('exportNote')), findsNothing, reason: why);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('toasts: Not saved after backing out, gone after 5 s, and never back once the page changes', (tester) async {
+      Finder clip(int i) => find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_')).at(i);
+      Future<void> export() async {
+        await tester.tap(find.byKey(const ValueKey('clipExport')));
+        await _io(tester);
+        await _io(tester);
+        await tester.pump(_slide);
+      }
+      final note = find.byKey(const ValueKey('exportNote'));
+      await show(tester, w: 393, h: 700, unit: 393 / 640);
+
+      // the share sheet closed without saving: a small note, then gone by itself
+      platform.backOut = true;
+      await tester.tap(clip(0));
+      await _io(tester);
+      await export();
+      expect(find.byKey(const ValueKey('exportNotSaved')), findsOneWidget);
+      expect(find.text('Not saved to Videos'), findsOneWidget);
+      expect(find.byKey(const ValueKey('exportOpen')), findsNothing);
+      await tester.pump(exportToastTime);
+      await tester.pump(_slide);
+      expect(note, findsNothing);
+
+      // saved, then back to the grid: it goes, and opening a clip doesn't bring it back
+      platform.backOut = false;
+      await export();
+      expect(find.text('Saved to Videos › RiView'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('clipBack')));
+      await tester.pump();
+      await tester.pump(_slide);
+      expect(note, findsNothing);
+      playback = FakePlayback();  // the first was disposed with its player
+      await tester.tap(clip(1));
+      await _io(tester);
+      await tester.pump(_slide);
+      expect(note, findsNothing);
+
+      // saved, then the Gallery closes: not there when it opens again
+      await export();
+      expect(note, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      await show(tester, w: 393, h: 700, unit: 393 / 640);
+      await tester.pump(_slide);
+      expect(note, findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });

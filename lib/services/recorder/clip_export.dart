@@ -183,6 +183,9 @@ class ExportJob {
   String? error;
   bool _cancel = false;
 
+  /// the user closed the share sheet without saving (the web), so a note says it wasn't saved
+  bool backedOut = false;
+
   ExportJob(this.clip, this.kinds, this.size);
 
   bool get running => phase == ExportPhase.running;
@@ -272,6 +275,7 @@ class ClipExporter extends ChangeNotifier {
                 notifyListeners();
               })
             : await platform.saveToVideos(j.clip.video.path, exportName(j.clip, k));
+        if (uri == '') j._cancel = j.backedOut = true;  // the user backed out (the web's share sheet)
         if (j._cancel) break;
         if (uri == null) {
           j.error = k == ExportKind.overlay ? 'Could not export with the overlay' : 'Could not save to Videos';

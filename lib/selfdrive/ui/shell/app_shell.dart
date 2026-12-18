@@ -6,6 +6,7 @@
 
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -618,10 +619,13 @@ Future<bool> showRecordExplainer(BuildContext context, {required int bufferSecon
         const SizedBox(height: 12),
         Text('$keep Clips stop at 5 minutes.'),
         const SizedBox(height: 12),
-        const Text(
-            'Android asks once each time RiView starts, and shows its screen-recording icon while '
-            'recording is ready. Nothing leaves the head unit unless you share it.',
-            style: TextStyle(color: Color(0xFF8C8C8C))),
+        Text(
+            kIsWeb
+                ? 'iOS asks to record the screen each time recording starts, and stops it if RiView leaves the '
+                    'screen or the phone locks. Nothing leaves the phone unless you share it.'
+                : 'Android asks once each time RiView starts, and shows its screen-recording icon while '
+                    'recording is ready. Nothing leaves the head unit unless you share it.',
+            style: const TextStyle(color: Color(0xFF8C8C8C))),
       ]),
       actions: [
         TextButton(key: const ValueKey('explainerNotNow'), onPressed: () => Navigator.of(context).pop(false), child: const Text('Not now')),

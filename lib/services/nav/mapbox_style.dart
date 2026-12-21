@@ -22,8 +22,9 @@ import 'package:http/http.dart' as http;
 import 'package:opview/services/nav/mapbox.dart';
 import 'package:opview/services/nav/maplibre_style_spec.dart';
 
-/// a style MapLibre can load, with the first label layer: the route goes under it, so street
-/// names stay readable on top of the blue line, as in Mapbox's own navigation
+/// a style MapLibre can load, with the layer the route goes under: the first of the labels drawn
+/// over everything else, so street names stay readable on top of the blue line, as in Mapbox's own
+/// navigation
 class MapboxStyle {
   final String json;
   final String? firstSymbolLayer;
@@ -95,7 +96,8 @@ Map<String, Object?>? _cleanProperties(Object? props, Set<String> known) {
 }
 
 /// [style] (a Mapbox style, decoded) made loadable by MapLibre with [token]: addresses rewritten,
-/// Mapbox's own parts dropped. Returns the style and its first label layer
+/// Mapbox's own parts dropped. Returns the style and the first layer of the labels drawn last (the
+/// route goes under it), null if the style ends with no labels
 (Map<String, Object?>, String?) maplibreStyleFromMapbox(Map<String, Object?> style, String token) {
   final out = <String, Object?>{};
   for (final k in _rootKeys) {
@@ -158,7 +160,14 @@ Map<String, Object?>? _cleanProperties(Object? props, Set<String> known) {
       } else {
         layer['paint'] = paint;
       }
-      if (type == 'symbol') firstSymbol ??= l['id'] as String;
+      // the labels on top of the map: Mapbox's styles also have a few symbol layers among the roads
+      // (turning circles, one-way arrows), and a route under those would be under the roads too
+      // (Gerry 2026-12-20: no route on the Navigate map)
+      if (type == 'symbol') {
+        firstSymbol ??= l['id'] as String;
+      } else {
+        firstSymbol = null;
+      }
       layers.add(layer);
     }
   }

@@ -103,6 +103,23 @@ void main() {
       expect(firstSymbol, 'road-label');
     });
 
+    test('the route goes under the labels drawn last, not under a symbol layer among the roads', () {
+      final style = mapboxStyle();
+      final layers = List<Object?>.from(style['layers'] as List);
+      // a one-way-arrow layer before the roads, as in Navigation Night
+      layers.insert(1, {'id': 'oneway-arrow', 'type': 'symbol', 'source': 'composite', 'source-layer': 'road'});
+      final (_, below) = maplibreStyleFromMapbox({...style, 'layers': layers}, 'pk.a');
+      expect(below, 'road-label');
+      final (_, none) = maplibreStyleFromMapbox({
+        ...style,
+        'layers': [
+          {'id': 'oneway-arrow', 'type': 'symbol', 'source': 'composite', 'source-layer': 'road'},
+          {'id': 'road', 'type': 'line', 'source': 'composite', 'source-layer': 'road'},
+        ],
+      }, 'pk.a');
+      expect(none, isNull);
+    });
+
     test('layers MapLibre has no type for, or whose filter or source it cannot use, go', () {
       final (style, _) = maplibreStyleFromMapbox(mapboxStyle(), 'pk.a');
       final ids = [for (final l in style['layers'] as List) (l as Map)['id']];

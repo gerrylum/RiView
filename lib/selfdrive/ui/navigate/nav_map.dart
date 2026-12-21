@@ -10,7 +10,7 @@
 //           the Mapbox style cannot be loaded
 
 import 'dart:async' show unawaited;
-import 'dart:math' show max, min;
+import 'dart:math' show cos, max, min;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -170,6 +170,7 @@ class NavMapState extends State<NavMap> {
   int _mlRouteLength = -1;
   int _styleRuns = 0;
   DateTime? _lastMove;
+  (double, double, double)? _lastTarget;
   // the zoom while following, kept here: the camera's own is mid-way through any animation
   double? _mlZoom;
 
@@ -194,6 +195,7 @@ class NavMapState extends State<NavMap> {
     if (oldWidget.overview != widget.overview) {
       _fitted = false;
       following = !widget.overview;
+      _lastTarget = null;  // back to the truck even when it has not moved
       WidgetsBinding.instance.addPostFrameCallback((_) => _place());
     }
     if (oldWidget.destination != widget.destination) {
@@ -271,6 +273,7 @@ class NavMapState extends State<NavMap> {
     if (!following && z != null && z >= 3) _mlZoom = z;  // keep the zoom the driver pinched to
     setState(() => following = true);
     _lastMove = null;  // straight there, not eased from far away
+    _lastTarget = null;
     _place();
   }
 
@@ -390,6 +393,7 @@ class NavMapState extends State<NavMap> {
     _mlReady = true;
     _mlRouteLength = -1;
     _lastMove = null;
+    _lastTarget = null;
     _syncLayers();
     _place();
   }
@@ -462,6 +466,16 @@ class NavMapState extends State<NavMap> {
     }
     final me = _me;
     if (!following || me == null) return;
+    // standing still or creeping: leave the camera be, so MapLibre can settle its labels
+    final target = (me.latitude, me.longitude, st.gpsBearing);
+    final prev = _lastTarget;
+    if (prev != null && _lastMove != null) {
+      final dy = (target.$1 - prev.$1) * 111320;
+      final dx = (target.$2 - prev.$2) * 111320 * cos(target.$1 * 3.141592653589793 / 180);
+      final turn = ((target.$3 - prev.$3 + 540) % 360 - 180).abs();
+      if (dx * dx + dy * dy < 0.25 && turn < 1) return;  // under half a metre and a degree
+    }
+    _lastTarget = target;
     // eased over about the time since the last fix, so the map glides between them
     final now = DateTime.now();
     final last = _lastMove;
@@ -502,6 +516,9 @@ class NavMapState extends State<NavMap> {
           if (reason == ml.CameraMoveReason.gesture && following && mounted) setState(() => following = false);
         },
         trackCameraPosition: true,
+        // the truck moves ten times a second: without the fade, labels show at once rather than
+        // fading in again after every move
+        symbolPlacementTransitionsEnabled: false,
         minMaxZoomPreference: const ml.MinMaxZoomPreference(3, 19),
         compassEnabled: false,
         rotateGesturesEnabled: false,

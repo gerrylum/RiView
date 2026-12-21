@@ -130,6 +130,9 @@ class NavMap extends StatefulWidget {
   /// the driver's Mapbox token for the tiles; none (or in tests) draws the map without them
   final String? mapKey;
 
+  /// the Night/Day button above the zoom buttons (Gerry 2026-12-11): switches [light]
+  final VoidCallback? onToggleStyle;
+
   const NavMap({
     super.key,
     required this.uiState,
@@ -140,6 +143,7 @@ class NavMap extends StatefulWidget {
     this.zoom = navFollowZoom,
     this.light = false,
     this.mapKey,
+    this.onToggleStyle,
   });
 
   bool get tiles => mapKey != null;
@@ -175,6 +179,13 @@ class NavMapState extends State<NavMap> {
   double? _mlZoom;
 
   UIState get st => widget.uiState;
+
+  /// the vector map's zoom: half a level in from [NavMap.zoom]. MapLibre draws a vector map from
+  /// the tiles of the whole zoom at or below the camera's, so at exactly 16 a camera wobbling a hair
+  /// under 16 swaps between the z16 tiles and the z15 ones, whose road labels leave out the
+  /// streets: the street names flickered, and went while the map was dragged (Gerry 2026-12-20).
+  /// Off the whole number it stays on one set
+  double get _vectorZoom => widget.zoom + 0.5;
 
   /// MapLibre draws the map, rather than flutter_map
   bool _vector(BuildContext context) => widget.tiles && !_styleFailed && !RasterMapScope.of(context);
@@ -281,7 +292,7 @@ class NavMapState extends State<NavMap> {
     final m = _ml;
     if (m != null) {
       if (!_mlReady) return;
-      final from = following ? (_mlZoom ?? widget.zoom) : (m.cameraPosition?.zoom ?? _mlZoom ?? widget.zoom);
+      final from = following ? (_mlZoom ?? _vectorZoom) : (m.cameraPosition?.zoom ?? _mlZoom ?? _vectorZoom);
       final z = (from + d).clamp(3.0, 19.0).toDouble();
       _mlZoom = z;
       unawaited(_quietly(m.animateCamera(ml.CameraUpdate.zoomTo(z), duration: const Duration(milliseconds: 250))));
@@ -457,7 +468,7 @@ class NavMapState extends State<NavMap> {
         // north up first: a box is fitted at the map's current bearing
         await m.moveCamera(ml.CameraUpdate.bearingTo(0));
         if (spread < 0.0005) {
-          await m.animateCamera(ml.CameraUpdate.newLatLngZoom(ml.LatLng(pts.first.latitude, pts.first.longitude), widget.zoom));
+          await m.animateCamera(ml.CameraUpdate.newLatLngZoom(ml.LatLng(pts.first.latitude, pts.first.longitude), _vectorZoom));
         } else {
           await m.animateCamera(ml.CameraUpdate.newLatLngBounds(b, left: p, top: p, right: p, bottom: p));
         }
@@ -483,7 +494,7 @@ class NavMapState extends State<NavMap> {
     final ms = last == null ? 0 : now.difference(last).inMilliseconds.clamp(100, 1000).toInt();
     final camera = ml.CameraUpdate.newCameraPosition(ml.CameraPosition(
       target: ml.LatLng(me.latitude, me.longitude),
-      zoom: _mlZoom ?? widget.zoom,
+      zoom: _mlZoom ?? _vectorZoom,
       bearing: st.gpsBearing,
     ));
     unawaited(_quietly(ms == 0 ? m.moveCamera(camera).then((_) {}) : m.animateCamera(camera, duration: Duration(milliseconds: ms)).then((_) {})));
@@ -503,7 +514,7 @@ class NavMapState extends State<NavMap> {
         styleString: style.json,
         initialCameraPosition: ml.CameraPosition(
           target: ml.LatLng((me ?? _fallbackCenter).latitude, (me ?? _fallbackCenter).longitude),
-          zoom: me == null ? 3 : widget.zoom,
+          zoom: me == null ? 3 : _vectorZoom,
           bearing: me == null || widget.overview ? 0 : st.gpsBearing,
         ),
         onMapCreated: (c) {
@@ -655,6 +666,13 @@ class NavMapState extends State<NavMap> {
           right: land ? 16 : (short ? 12 : 20 * u),
           bottom: land ? 16 : (short ? 28 : 40 * u),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+            // Night/Day: on the night map a sun and Day, on the day map a moon and Night; a wider
+            // gap so it is not hit while zooming
+            if (widget.onToggleStyle != null && !short) ...[
+              _button(widget.light ? Icons.dark_mode : Icons.light_mode, widget.onToggleStyle!, 'navMapStyle', phone,
+                  label: widget.light ? 'Night' : 'Day'),
+              SizedBox(height: s(18, 12)),
+            ],
             if (!short) ...[
               _button(Icons.add, () => zoomBy(1), 'navZoomIn', phone),
               SizedBox(height: s(12, 8)),
@@ -667,18 +685,30 @@ class NavMapState extends State<NavMap> {
     ]);
   }
 
-  Widget _button(IconData icon, VoidCallback onTap, String key, bool phone) {
+  Widget _button(IconData icon, VoidCallback onTap, String key, bool phone, {String? label}) {
     final u = widget.unit;
     // a phone: Apple Maps' 48 pt; never under the 44 pt a finger needs
     final side = phone ? 48.0 : max(72 * u, 44.0);
+    final iconSize = phone ? 24.0 : max(38 * u, 24.0);
+    // light buttons on the day map, dark on the night one
+    final fg = widget.light ? const Color(0xFF1B1D20) : Colors.white;
     return Material(
-      color: const Color(0xE616171A),
+      color: widget.light ? const Color(0xF2F4F5F7) : const Color(0xE616171A),
       borderRadius: BorderRadius.circular(16 * u),
       child: InkWell(
         key: ValueKey(key),
         onTap: onTap,
         borderRadius: BorderRadius.circular(16 * u),
-        child: SizedBox(width: side, height: side, child: Icon(icon, color: Colors.white, size: phone ? 24 : max(38 * u, 24))),
+        child: SizedBox(
+          width: side,
+          height: side,
+          child: label == null
+              ? Icon(icon, color: fg, size: iconSize)
+              : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(icon, color: fg, size: iconSize * 0.75),
+                  Text(label, style: TextStyle(color: fg, fontSize: phone ? 11 : max(14 * u, 10), fontWeight: FontWeight.w600, height: 1.1)),
+                ]),
+        ),
       ),
     );
   }

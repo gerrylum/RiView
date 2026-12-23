@@ -25,6 +25,12 @@ class WebRTCTransport implements Transport {
   /// the camera's video track id while there is one
   ValueListenable<String?> get videoTrackId => _client.videoTrackId;
 
+  /// the video watchdog's view: frames decoded this session (null: unknown), a picture on the
+  /// renderer, and putting the stream on the renderer again
+  Future<int?> videoFramesDecoded() => _client.videoFramesDecoded();
+  bool get videoShowing => _client.videoShowing;
+  void rebindVideo() => _client.rebindVideo();
+
   @override
   Future<void> connect(String host, {String camera = 'road'}) async {
     // Listen to WebRTC connection state and translate to TransportState

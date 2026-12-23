@@ -18,6 +18,7 @@ import 'package:opview/services/discovery.dart';
 import 'package:opview/services/transport.dart';
 import 'package:opview/services/adapter.dart';
 import 'package:opview/services/data_watchdog.dart';
+import 'package:opview/services/video_watchdog.dart';
 import 'package:opview/services/impl/mdns_discovery.dart';
 import 'package:opview/services/impl/webrtc_transport.dart';
 import 'package:opview/services/impl/cereal_adapter.dart';
@@ -91,6 +92,11 @@ class ConnectionManager {
   final _watchdog = DataWatchdog();
   Timer? _watchdogTimer;
   String _streamType = 'road';
+
+  // the video that stays black while the data keeps coming: put it back on screen, or rebuild
+  final _videoWatchdog = VideoWatchdog();
+  Timer? _videoTimer;
+  bool _videoChecking = false;
 
   /// update status line shown on the connecting overlay
   void _setStatus(String msg) {
@@ -222,6 +228,39 @@ class ConnectionManager {
     _watchdog.connected();
     _watchdogTimer?.cancel();
     _watchdogTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _checkData());
+    _videoWatchdog.connected();
+    _videoTimer?.cancel();
+    if (_transport is WebRTCTransport) {
+      _videoTimer = Timer.periodic(const Duration(seconds: 1), (_) => _checkVideo());
+    }
+  }
+
+  Future<void> _checkVideo() async {
+    final t = _transport;
+    if (t is! WebRTCTransport || _videoChecking) return;
+    if (_paused || _connecting || !_uiState.isConnected) return;
+    _videoChecking = true;
+    final epoch = _connectEpoch;
+    try {
+      final frames = await t.videoFramesDecoded();
+      // the session changed while WebRTC was asked
+      if (epoch != _connectEpoch || _paused || _connecting || !_uiState.isConnected) return;
+      switch (_videoWatchdog.check(framesDecoded: frames, showing: t.videoShowing)) {
+        case VideoAction.none:
+          return;
+        case VideoAction.rebind:
+          _setStatus('video decoded but not on screen, attaching it again');
+          t.rebindVideo();
+        case VideoAction.restart:
+          // the same as reopening the app: a fresh session, which starts with a full frame
+          _setStatus('no video, rebuilding the session (${_videoWatchdog.restarts})');
+          _teardown();
+          _retryCount = 0;
+          _connect();
+      }
+    } finally {
+      _videoChecking = false;
+    }
   }
 
   void _checkData() {
@@ -312,6 +351,7 @@ class ConnectionManager {
     _connectEpoch++;  // invalidate any in-flight _transport.connect()
     _retryTimer?.cancel();
     _watchdogTimer?.cancel();
+    _videoTimer?.cancel();
     _dataSub?.cancel();
     _stateSub?.cancel();
     _stateSub = null;
@@ -329,6 +369,7 @@ class ConnectionManager {
 
     _retryTimer?.cancel();
     _watchdogTimer?.cancel();
+    _videoTimer?.cancel();
     _dataSub?.cancel();
     _stateSub?.cancel();
     _stateSub = null;

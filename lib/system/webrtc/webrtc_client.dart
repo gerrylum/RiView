@@ -15,6 +15,7 @@ class WebRTCClient {
   RTCPeerConnection? _pc;
   RTCDataChannel? _dataChannel;
   final RTCVideoRenderer videoRenderer = RTCVideoRenderer();
+  MediaStream? _videoStream;  // the camera's stream in this session, for rebindVideo
 
   /// the id of the camera's video track while there is one (Record's "Camera + drive data")
   final videoTrackId = ValueNotifier<String?>(null);
@@ -62,9 +63,12 @@ class WebRTCClient {
 
     // video: recvonly
     _pc!.onTrack = (event) {
+      // a track from a connection that has since been replaced must not take the renderer
+      if (gen != _connectGen) return;
       if (event.track.kind == 'video' && event.streams.isNotEmpty) {
+        _videoStream = event.streams[0];
         videoRenderer.srcObject = event.streams[0];
-        if (gen == _connectGen) videoTrackId.value = event.track.id;
+        videoTrackId.value = event.track.id;
       }
     };
 
@@ -92,6 +96,37 @@ class WebRTCClient {
     await _pc!.setRemoteDescription(
       RTCSessionDescription(answer['sdp'] as String, answer['type'] as String),
     );
+  }
+
+  /// the video frames decoded so far in this session, or null when there is no session or WebRTC
+  /// does not say (the video watchdog)
+  Future<int?> videoFramesDecoded() async {
+    final pc = _pc;
+    if (pc == null) return null;
+    try {
+      for (final r in await pc.getStats()) {
+        if (r.type != 'inbound-rtp') continue;
+        final v = r.values;
+        if ((v['kind'] ?? v['mediaType']) != 'video') continue;
+        final n = v['framesDecoded'];
+        if (n is num) return n.toInt();
+        if (n is String) return int.tryParse(n);
+      }
+    } catch (e) {
+      debugPrint('[opview] video stats: $e');
+    }
+    return null;
+  }
+
+  /// the renderer has a picture size
+  bool get videoShowing => _initialized && videoRenderer.videoWidth > 0;
+
+  /// put the camera's stream on the renderer again: frames are decoded but none are drawn
+  void rebindVideo() {
+    final stream = _videoStream;
+    if (!_initialized || stream == null) return;
+    videoRenderer.srcObject = null;
+    videoRenderer.srcObject = stream;
   }
 
   /// close current connection without disposing renderer
@@ -131,6 +166,7 @@ class WebRTCClient {
     _pc = null;
     _dataChannel = null;
     videoTrackId.value = null;
+    _videoStream = null;
     if (_initialized) videoRenderer.srcObject = null;
     dc?.close();
     await pc?.close();

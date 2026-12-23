@@ -1,6 +1,8 @@
 // the map for Navigate and the mini map while driving: navd's route, the truck (comma GPS) and the
 // destination on Mapbox's map. Heading up while it follows the truck (Gerry 2026-11-05); dragging
-// stops following until the recentre button.
+// stops following until the recentre button. Between the comma's GPS fixes (about one a second) the
+// vector map glides: GpsGlide predicts the truck every frame and the camera follows it, with the
+// truck drawn in the middle of the map (2026-12-22).
 //
 // Two ways to draw it:
 //   vector  MapLibre (maplibre_gl) draws Mapbox's vector tiles on the device, on Android, iOS and
@@ -15,11 +17,13 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' as ml;
 import 'package:opview/selfdrive/ui/shell/app_shell.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/services/nav/gps_glide.dart';
 import 'package:opview/services/nav/mapbox.dart';
 import 'package:opview/services/nav/mapbox_style.dart';
 
@@ -152,7 +156,7 @@ class NavMap extends StatefulWidget {
   State<NavMap> createState() => NavMapState();
 }
 
-class NavMapState extends State<NavMap> {
+class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
   final controller = MapController();
 
   // one tile provider for the map's life (it holds the HTTP client); the headers must be a map
@@ -173,10 +177,21 @@ class NavMapState extends State<NavMap> {
   bool _mlReady = false;
   int _mlRouteLength = -1;
   int _styleRuns = 0;
-  DateTime? _lastMove;
-  (double, double, double)? _lastTarget;
+  (double, double, double, double)? _lastTarget;  // the camera's last place: lat, lon, bearing, zoom
   // the zoom while following, kept here: the camera's own is mid-way through any animation
   double? _mlZoom;
+
+  // the truck between GPS fixes (about one a second): predicted on every frame from its speed and
+  // heading, so the vector map glides under the truck rather than jumping (2026-12-22)
+  final _glide = GpsGlide();
+  final _clock = Stopwatch()..start();
+  Ticker? _ticker;
+  bool _moving = false;  // a camera move is still on its way to the map
+  bool _behind = false;  // ... and a newer one waits for it
+  // the zoom buttons while following: eased here, frame by frame with the camera
+  double? _zoomFrom;
+  Duration _zoomAt = Duration.zero;
+  static const _zoomTime = Duration(milliseconds: 250);
 
   UIState get st => widget.uiState;
 
@@ -189,6 +204,9 @@ class NavMapState extends State<NavMap> {
 
   /// MapLibre draws the map, rather than flutter_map
   bool _vector(BuildContext context) => widget.tiles && !_styleFailed && !RasterMapScope.of(context);
+
+  /// the camera follows the truck (not the route overview, not moved by the driver)
+  bool get _follow => following && !widget.overview;
 
   @override
   void initState() {
@@ -207,7 +225,10 @@ class NavMapState extends State<NavMap> {
       _fitted = false;
       following = !widget.overview;
       _lastTarget = null;  // back to the truck even when it has not moved
-      WidgetsBinding.instance.addPostFrameCallback((_) => _place());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _syncLayers();  // the truck onto the map, or off it for the one drawn in the middle
+        _place();
+      });
     }
     if (oldWidget.destination != widget.destination) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncLayers());
@@ -217,6 +238,7 @@ class NavMapState extends State<NavMap> {
   @override
   void dispose() {
     st.removeListener(_changed);
+    _ticker?.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -226,6 +248,13 @@ class NavMapState extends State<NavMap> {
     final gps = st.gpsFix ? (st.gpsLat, st.gpsLon, st.gpsBearing) : null;
     final routeChanged = st.navRoute.length != _lastRouteLength;
     if (gps == _lastGps && !routeChanged) return;
+    if (gps != _lastGps) {
+      if (gps == null) {
+        _glide.reset();
+      } else {
+        _glide.fix(st.gpsLat, st.gpsLon, st.gpsSpeed, st.gpsBearing, _clock.elapsed);
+      }
+    }
     _lastGps = gps;
     if (routeChanged) {
       _lastRouteLength = st.navRoute.length;
@@ -283,8 +312,9 @@ class NavMapState extends State<NavMap> {
     final z = _ml?.cameraPosition?.zoom;
     if (!following && z != null && z >= 3) _mlZoom = z;  // keep the zoom the driver pinched to
     setState(() => following = true);
-    _lastMove = null;  // straight there, not eased from far away
-    _lastTarget = null;
+    _zoomFrom = null;
+    _lastTarget = null;  // straight there, not eased from far away
+    _syncLayers();
     _place();
   }
 
@@ -292,7 +322,18 @@ class NavMapState extends State<NavMap> {
     final m = _ml;
     if (m != null) {
       if (!_mlReady) return;
-      final from = following ? (_mlZoom ?? _vectorZoom) : (m.cameraPosition?.zoom ?? _mlZoom ?? _vectorZoom);
+      if (_follow) {
+        // eased frame by frame along with the truck: a camera animation would be cut off by the
+        // next frame's move
+        final from = _followZoom;
+        _mlZoom = (from + d).clamp(3.0, 19.0).toDouble();
+        _zoomFrom = from;
+        _zoomAt = _clock.elapsed;
+        _moveTo(_clock.elapsed);
+        _startTicker();
+        return;
+      }
+      final from = m.cameraPosition?.zoom ?? _mlZoom ?? _vectorZoom;
       final z = (from + d).clamp(3.0, 19.0).toDouble();
       _mlZoom = z;
       unawaited(_quietly(m.animateCamera(ml.CameraUpdate.zoomTo(z), duration: const Duration(milliseconds: 250))));
@@ -403,7 +444,6 @@ class NavMapState extends State<NavMap> {
     if (stale()) return;
     _mlReady = true;
     _mlRouteLength = -1;
-    _lastMove = null;
     _lastTarget = null;
     _syncLayers();
     _place();
@@ -415,7 +455,11 @@ class NavMapState extends State<NavMap> {
     if (m == null || !_mlReady || !mounted) return;
     final me = _me;
     final dest = _dest;
-    unawaited(_quietly(m.setGeoJsonSource(_meSource, me == null ? _noFeatures : _point(me.latitude, me.longitude, {'bearing': st.gpsBearing}))));
+    // while following, the truck is drawn over the middle of the map instead (see _stack)
+    unawaited(_quietly(m.setGeoJsonSource(
+      _meSource,
+      me != null && !_follow ? _point(me.latitude, me.longitude, {'bearing': st.gpsBearing}) : _noFeatures,
+    )));
     unawaited(_quietly(m.setGeoJsonSource(_destSource, dest == null ? _noFeatures : _point(dest.latitude, dest.longitude))));
     if (st.navRoute.length != _mlRouteLength) {
       _mlRouteLength = st.navRoute.length;
@@ -475,29 +519,76 @@ class NavMapState extends State<NavMap> {
       }()));
       return;
     }
-    final me = _me;
-    if (!following || me == null) return;
-    // standing still or creeping: leave the camera be, so MapLibre can settle its labels
-    final target = (me.latitude, me.longitude, st.gpsBearing);
+    if (!following || _me == null) return;
+    final now = _clock.elapsed;
+    // standing still or creeping: leave the camera be when the fix wanders by less than half a
+    // metre and a degree, so MapLibre can settle its labels
     final prev = _lastTarget;
-    if (prev != null && _lastMove != null) {
-      final dy = (target.$1 - prev.$1) * 111320;
-      final dx = (target.$2 - prev.$2) * 111320 * cos(target.$1 * 3.141592653589793 / 180);
-      final turn = ((target.$3 - prev.$3 + 540) % 360 - 180).abs();
-      if (dx * dx + dy * dy < 0.25 && turn < 1) return;  // under half a metre and a degree
+    final settled = _glide.pose(now + GpsGlide.blend);  // where it ends up once eased
+    if (settled == null) return;
+    if (prev != null && !_glide.moving && _zoomFrom == null) {
+      final dy = (settled.lat - prev.$1) * 111320;
+      final dx = (settled.lon - prev.$2) * 111320 * cos(settled.lat * 3.141592653589793 / 180);
+      final turn = ((settled.bearing - prev.$3 + 540) % 360 - 180).abs();
+      if (dx * dx + dy * dy < 0.25 && turn < 1) return;
     }
+    _moveTo(now);
+    _startTicker();
+  }
+
+  /// the zoom while following, part way through a zoom button's easing
+  double get _followZoom {
+    final to = _mlZoom ?? _vectorZoom;
+    final from = _zoomFrom;
+    if (from == null) return to;
+    final f = (_clock.elapsed - _zoomAt).inMicroseconds / _zoomTime.inMicroseconds;
+    if (f >= 1) {
+      _zoomFrom = null;
+      return to;
+    }
+    return from + (to - from) * Curves.easeOut.transform(f.clamp(0.0, 1.0).toDouble());
+  }
+
+  /// frames while the truck moves or the zoom eases, and only then
+  void _startTicker() {
+    if (_ml == null || !_mlReady || !_follow) return;
+    final t = _ticker ??= createTicker(_tick);
+    if (!t.isActive) t.start();
+  }
+
+  void _tick(Duration _) {
+    final now = _clock.elapsed;
+    final live = mounted && _ml != null && _mlReady && _follow && st.gpsFix;
+    if (live) _moveTo(now);
+    if (!live || (!_glide.animating(now) && _zoomFrom == null)) _ticker?.stop();
+  }
+
+  /// the camera onto the truck as predicted for [now], heading up; a move that finds the last one
+  /// still going waits for it, so moves never queue up behind a busy map
+  void _moveTo(Duration now) {
+    final m = _ml;
+    final p = _glide.pose(now);
+    if (m == null || !_mlReady || p == null) return;
+    if (_moving) {
+      _behind = true;
+      return;
+    }
+    final zoom = _followZoom;
+    final target = (p.lat, p.lon, p.bearing, zoom);
+    if (target == _lastTarget) return;
     _lastTarget = target;
-    // eased over about the time since the last fix, so the map glides between them
-    final now = DateTime.now();
-    final last = _lastMove;
-    _lastMove = now;
-    final ms = last == null ? 0 : now.difference(last).inMilliseconds.clamp(100, 1000).toInt();
+    _moving = true;
     final camera = ml.CameraUpdate.newCameraPosition(ml.CameraPosition(
-      target: ml.LatLng(me.latitude, me.longitude),
-      zoom: _mlZoom ?? _vectorZoom,
-      bearing: st.gpsBearing,
+      target: ml.LatLng(p.lat, p.lon),
+      zoom: zoom,
+      bearing: p.bearing,
     ));
-    unawaited(_quietly(ms == 0 ? m.moveCamera(camera).then((_) {}) : m.animateCamera(camera, duration: Duration(milliseconds: ms)).then((_) {})));
+    unawaited(_quietly(m.moveCamera(camera).then((_) {})).whenComplete(() {
+      _moving = false;
+      final again = _behind;
+      _behind = false;
+      if (again && mounted && identical(_ml, m) && _follow) _moveTo(_clock.elapsed);
+    }));
   }
 
   Widget _vectorMap(LatLng? me) {
@@ -524,11 +615,14 @@ class NavMapState extends State<NavMap> {
         onStyleLoadedCallback: _styleLoaded,
         onCameraMoveStarted: (reason) {
           // the driver moved the map: stop following until Recentre
-          if (reason == ml.CameraMoveReason.gesture && following && mounted) setState(() => following = false);
+          if (reason == ml.CameraMoveReason.gesture && following && mounted) {
+            setState(() => following = false);
+            _syncLayers();  // the truck back onto the map, which now moves without it
+          }
         },
         trackCameraPosition: true,
-        // the truck moves ten times a second: without the fade, labels show at once rather than
-        // fading in again after every move
+        // the camera moves every frame while driving: without the fade, labels show at once rather
+        // than fading in again after every move
         symbolPlacementTransitionsEnabled: false,
         minMaxZoomPreference: const ml.MinMaxZoomPreference(3, 19),
         compassEnabled: false,
@@ -631,6 +725,20 @@ class NavMapState extends State<NavMap> {
           ],
         ),
       ),
+      // following on the vector map: the truck sits in the middle, pointing up, and the map moves
+      // under it frame by frame, so the two never part (2026-12-22)
+      if (vector && _follow && me != null && _style != null)
+        IgnorePointer(
+          child: Center(
+            child: Container(
+              key: const ValueKey('navMeFollow'),
+              width: 64 * u,
+              height: 64 * u,
+              decoration: const BoxDecoration(color: Color(0x553D8BFF), shape: BoxShape.circle),
+              child: Icon(Icons.navigation, color: Colors.white, size: 36 * u),
+            ),
+          ),
+        ),
       // Mapbox and OpenStreetMap must be credited on the map
       Positioned(
         right: 8 * u,

@@ -68,7 +68,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           flutter build web --release --no-web-resources-cdn --build-name "$version" --build-number "$BUILD_NUMBER" \
-            --dart-define=OPVIEW_BUILD="$version"
+            --dart-define=OPVIEW_BUILD="$version" --dart-define=WEBRTC_USE_HTML_ELEMENT_VIEW=true
           (cd build/web && zip -qr "$GITHUB_WORKSPACE/RiView-web-${version}.zip" . -x '*.map')
 
       # which key signed the APK. keytool cannot read it (the APK has only the v2/v3 signature

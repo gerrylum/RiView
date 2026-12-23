@@ -30,7 +30,9 @@
     screen, and it is up to the app to keep its own content out of the way,
     which is what `SafeArea` is for.
   -->
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <!-- the scale is held at 1: iOS otherwise zooms a Home Screen app out to fit a canvas that
+       briefly overflows (a late turn), the app re-lays out for the new size, and they chase each other -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -52,7 +54,8 @@
     @media (display-mode: fullscreen), (display-mode: standalone) { html, body { height: 100vh; } }
     /* the app draws into #app (flutter_bootstrap.js), which follows the page's size */
     /* solid: where iOS samples the app for its edge effect (below), it finds the bars' colour */
-    #app { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #0E0F10; }
+    /* contain: strict clips the canvas to #app, so a frame drawn for a stale size can't widen the page */
+    #app { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #0E0F10; contain: strict; }
     /* measures the safe area (notch, Dynamic Island, home bar) for the app: Flutter reports none
        when it draws into an element of the page */
     #insets {

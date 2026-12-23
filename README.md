@@ -108,7 +108,7 @@ scripts/build.sh web       # Web / PWA → out/opview-web
 # Or manually
 flutter build apk --release
 flutter build ios --release
-flutter build web --release --no-web-resources-cdn
+flutter build web --release --no-web-resources-cdn --dart-define=WEBRTC_USE_HTML_ELEMENT_VIEW=true
 ```
 
 ## Release

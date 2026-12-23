@@ -87,7 +87,7 @@ jobs:
 
       - run: flutter pub get
 
-      - run: flutter build web --release --no-web-resources-cdn
+      - run: flutter build web --release --no-web-resources-cdn --dart-define=WEBRTC_USE_HTML_ELEMENT_VIEW=true
 
       - run: mkdir -p opview-web && cp -R build/web opview-web/web && cp scripts/serve_web.py opview-web/
 

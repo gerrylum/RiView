@@ -112,8 +112,10 @@ do_web() {
   do_check
 
   log "Building web release..."
-  # bundle CanvasKit locally: the device's network may have no internet
-  flutter build web --release --no-web-resources-cdn
+  # bundle CanvasKit locally: the device's network may have no internet. The live video as a
+  # <video> in the page (Safari shows it itself), not a hidden one copied into the canvas each
+  # frame: on iPhones that copy went black, and the hidden element widened the page
+  flutter build web --release --no-web-resources-cdn --dart-define=WEBRTC_USE_HTML_ELEMENT_VIEW=true
 
   mkdir -p "$OUT/opview-web"
   cp -R build/web/. "$OUT/opview-web/web"

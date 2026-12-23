@@ -139,7 +139,10 @@ class _GalleryViewState extends State<GalleryView> {
       builder: (context) => AlertDialog(
         scrollable: true,  // a short screen (a phone sideways, the keyboard up) scrolls rather than overflows
         title: Text(clips.length == 1 ? 'Delete this clip?' : 'Delete ${clips.length} clips?'),
-        content: const Text('They are removed from the head unit.'),
+        // any device: a head unit, a phone or the web app. Exported copies are separate files
+        content: Text(clips.length == 1
+            ? "It's removed from RiView. A copy you exported stays where you saved it."
+            : "They're removed from RiView. Copies you exported stay where you saved them."),
         actions: [
           TextButton(key: const ValueKey('deleteCancel'), onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
           FilledButton(

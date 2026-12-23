@@ -314,7 +314,7 @@ class _NavigateViewState extends State<NavigateView> {
         setState(() {
           _results = const [];
           _searching = false;
-          _searchError = e is StateError ? e.message : 'Search failed: no internet on the head unit?';
+          _searchError = e is StateError ? e.message : 'Search failed: no internet on this device?';
         });
       }
     });

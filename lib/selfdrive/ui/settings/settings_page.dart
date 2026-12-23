@@ -407,14 +407,14 @@ class _SettingsPageState extends State<SettingsPage> {
   // -- Display --
 
   Widget _display() => _columns([
-        _cardBox('BRIGHTNESS', [_brightness()], sub: 'Auto follows the head unit. Set here, it applies while RiView is open'),
+        _cardBox('BRIGHTNESS', [_brightness()], sub: 'Auto follows this device. Set here, it applies while RiView is open'),
         _cardBox('CLOCK', [
           _choices<ClockMode>('clock', const [ClockMode.h12, ClockMode.h24], s.clockMode == ClockMode.h24 ? ClockMode.h24 : ClockMode.h12,
               (m) => m == ClockMode.h24 ? '24 h' : '12 h', s.setClockMode),
         ], sub: 'In the status bar'),
         _cardBox('KEEP THE SCREEN ON', [
           _switchRow('While connected to the comma', s.keepScreenOn, () => s.setKeepScreenOn(!s.keepScreenOn), key: 'keepScreenOn'),
-        ], sub: 'Off lets the head unit dim and sleep as usual'),
+        ], sub: 'Off lets the screen dim and sleep as usual'),
       ]);
 
   Widget _brightness() {
@@ -491,7 +491,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _cardBox('STORAGE LIMIT', [
         _choices<int>('storageLimit', storageLimitChoices, s.storageLimitGb, (gb) => '$gb GB', s.setStorageLimitGb),
       ], sub: 'Over it the oldest unstarred clips are removed; starred clips are kept'),
-      _cardBox(kIsWeb ? 'ON THIS PHONE' : 'ON THE HEAD UNIT', [
+      _cardBox('ON THIS DEVICE', [
         _valueRow('Clips', clips == null ? '…' : '${clips.length} · ${formatBytes(bytes)}', key: 'recordingClips'),
         _valueRow(stream ? 'Camera recording' : 'Screen recording', state,
             color: r == null || r.state == RecordState.off ? _value : _green, key: 'recordingState'),
@@ -747,7 +747,7 @@ class _SettingsPageState extends State<SettingsPage> {
             setDialog(() {
               found = const [];
               finding = false;
-              error = e is StateError ? e.message : 'Search failed: no internet on the head unit?';
+              error = e is StateError ? e.message : 'Search failed: no internet on this device?';
             });
           }
         }

@@ -210,7 +210,7 @@ class Recorder extends ChangeNotifier {
 
   void _applyPause() {
     if (state == RecordState.off || _method == RecordMethod.stream) return;
-    final reason = !_foreground ? 'RiView is in the background' : (_coveredBy == null ? '' : '$_coveredBy open on the head unit');
+    final reason = !_foreground ? 'RiView is in the background' : (_coveredBy == null ? '' : '$_coveredBy is open');
     platform.setPaused(!_foreground || _coveredBy != null, reason: reason);
   }
 

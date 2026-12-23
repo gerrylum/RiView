@@ -33,6 +33,7 @@ class WebRecorderPlatform implements RecorderPlatform {
   final _recs = <_Rec>[];  // buffering, oldest first
   _Rec? _clip;
   Duration _clipBuffered = Duration.zero;
+  int _clipAngle = 0;  // which way the phone was turned at the Record tap
   Future<void> _saving = Future.value();
   Timer? _rotate, _autoStop;
   bool _paused = false;
@@ -107,6 +108,7 @@ class WebRecorderPlatform implements RecorderPlatform {
     _clip = _recs.removeAt(0);
     _discardBuffers();
     _clipBuffered = plan.actual;
+    _clipAngle = _screenAngle();
     _autoStop = Timer(plan.stopAt.difference(now), stopClip);
     return plan.report;
   }
@@ -118,13 +120,20 @@ class WebRecorderPlatform implements RecorderPlatform {
     _clip = null;
     _autoStop?.cancel();
     final end = DateTime.now();
-    final buffered = _clipBuffered;  // a new clip may start while this one saves
+    final buffered = _clipBuffered, angle = _clipAngle;  // a new clip may start while this one saves
     _call(r, 'stop');
     return _saving = () async {
       await r.stopped.future;
       try {
-        final blob = (globalContext['Blob'] as JSFunction)
-            .callAsConstructor<JSObject>(r.parts.toJS, JSObject()..['type'] = r.mr['mimeType']);
+        final type = JSObject()..['type'] = r.mr['mimeType'];
+        var blob = (globalContext['Blob'] as JSFunction).callAsConstructor<JSObject>(r.parts.toJS, type);
+        // recorded sideways: marked to play upright, in the Gallery, its thumbnail and Photos alike
+        if (angle != 0) {
+          final bytes = (await blob.callMethod<JSPromise<JSArrayBuffer>>('arrayBuffer'.toJS).toDart).toDart.asUint8List();
+          if (turnScreenRecording(bytes, angle)) {
+            blob = (globalContext['Blob'] as JSFunction).callAsConstructor<JSObject>([bytes.toJS].toJS, type);
+          }
+        }
         final path = '$webClipDir/${r.start.millisecondsSinceEpoch}.mp4';
         await WebClipStore.instance.putVideo(path, blob);
         _events.add(ClipSavedEvent(SavedClip(path, r.start, end.difference(r.start), buffered)));
@@ -133,6 +142,13 @@ class WebRecorderPlatform implements RecorderPlatform {
       }
       if (_stream != null && _clip == null) _rotateEvery();
     }();
+  }
+
+  // 0 upright; on iOS 270 turned left, 90 turned right
+  int _screenAngle() {
+    final o = (globalContext['screen'] as JSObject)['orientation'] as JSObject?;
+    final a = (o?['angle'] as JSNumber?)?.toDartInt ?? (globalContext['orientation'] as JSNumber?)?.toDartInt ?? 0;
+    return (a % 360 + 360) % 360;
   }
 
   // iOS stopped the capture: save a clip that was recording, then say so

@@ -624,7 +624,7 @@ Future<bool> showRecordExplainer(BuildContext context, {required int bufferSecon
                 ? 'iOS asks to record the screen each time recording starts, and stops it if RiView leaves the '
                     'screen or the phone locks. Nothing leaves the phone unless you share it.'
                 : 'Android asks once each time RiView starts, and shows its screen-recording icon while '
-                    'recording is ready. Nothing leaves the head unit unless you share it.',
+                    'recording is ready. Nothing leaves this device unless you share it.',
             style: const TextStyle(color: Color(0xFF8C8C8C))),
       ]),
       actions: [

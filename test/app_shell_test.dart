@@ -423,7 +423,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('galleryView')), findsOneWidget);
         expect(platform.paused, isTrue);
-        expect(platform.pauseReason, 'Gallery open on the head unit');
+        expect(platform.pauseReason, 'Gallery is open');
         expect(find.byKey(const ValueKey('statusBar')), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('menu_gallery')));
         await tester.pumpAndSettle();
@@ -457,7 +457,7 @@ void main() {
         expect(find.byKey(const ValueKey('navigateView')), findsOneWidget);
         expect(tester.widget<MenuRail>(find.byType(MenuRail)).active, MenuItem.navigate);
         expect(platform.paused, isTrue);
-        expect(platform.pauseReason, 'Navigate open on the head unit');
+        expect(platform.pauseReason, 'Navigate is open');
         // the Gallery replaces it
         await tester.tap(find.byKey(const ValueKey('menu_gallery')));
         await tester.pump();
@@ -483,7 +483,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('settingsPage')), findsOneWidget);
         expect(platform.paused, isTrue);
-        expect(platform.pauseReason, 'Settings open on the head unit');
+        expect(platform.pauseReason, 'Settings is open');
         await tester.tap(find.byKey(const ValueKey('menu_record')));
         await tester.pump();
         await tester.pump();

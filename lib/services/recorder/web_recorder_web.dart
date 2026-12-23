@@ -4,6 +4,7 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:opview/services/app_settings.dart' show RecordMethod;
 
 import 'recorder_platform.dart';
@@ -129,9 +130,14 @@ class WebRecorderPlatform implements RecorderPlatform {
         var blob = (globalContext['Blob'] as JSFunction).callAsConstructor<JSObject>(r.parts.toJS, type);
         // recorded sideways: marked to play upright, in the Gallery, its thumbnail and Photos alike
         if (angle != 0) {
-          final bytes = (await blob.callMethod<JSPromise<JSArrayBuffer>>('arrayBuffer'.toJS).toDart).toDart.asUint8List();
-          if (turnScreenRecording(bytes, angle)) {
-            blob = (globalContext['Blob'] as JSFunction).callAsConstructor<JSObject>([bytes.toJS].toJS, type);
+          // a clip that can't be turned is still saved, as recorded
+          try {
+            final bytes = (await blob.callMethod<JSPromise<JSArrayBuffer>>('arrayBuffer'.toJS).toDart).toDart.asUint8List();
+            if (turnScreenRecording(bytes, angle)) {
+              blob = (globalContext['Blob'] as JSFunction).callAsConstructor<JSObject>([bytes.toJS].toJS, type);
+            }
+          } catch (e) {
+            debugPrint('[opview] clip not turned upright: $e');
           }
         }
         final path = '$webClipDir/${r.start.millisecondsSinceEpoch}.mp4';

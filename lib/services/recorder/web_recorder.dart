@@ -26,7 +26,8 @@ bool turnScreenRecording(Uint8List mp4, int screenAngle) {
     var at = from;
     while (at + 8 <= to) {
       var size = d.getUint32(at);
-      if (size == 1 && at + 16 <= to) size = d.getUint64(at + 8);
+      // a 64-bit size, read as two halves: getUint64 is not supported on the web, where this runs
+      if (size == 1 && at + 16 <= to) size = d.getUint32(at + 8) * 0x100000000 + d.getUint32(at + 12);
       if (size == 0) size = to - at;
       if (size < 8 || at + size > to) return;
       if (String.fromCharCodes(mp4, at + 4, at + 8) == type) yield at;

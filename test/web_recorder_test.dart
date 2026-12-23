@@ -69,4 +69,18 @@ void main() {
     expect([upright, wide, audio], copies);
     expect(turnScreenRecording(Uint8List.fromList(List.filled(64, 7)), 90), isFalse);  // a WebM or garbage
   });
+
+  test('a box with a 64-bit size before the moov is stepped over', () {
+    // free box: size 1, then the real size (24) in 64 bits, then 8 bytes of padding
+    final big = ByteData(24)
+      ..setUint32(0, 1)
+      ..setUint32(12, 24);
+    for (var i = 0; i < 4; i++) {
+      big.setUint8(4 + i, 'free'.codeUnitAt(i));
+    }
+    final f = Uint8List.fromList([...big.buffer.asUint8List(), ...mp4(1179, 2556)]);
+    expect(turnScreenRecording(f, 270), isTrue);
+    expect([for (var i = 0; i < 9; i++) ByteData.sublistView(f).getInt32(24 + 16 + 48 + 4 * i)],
+        [0, 0x10000, 0, -0x10000, 0, 0, 2556 << 16, 0, 0x40000000]);
+  });
 }

@@ -26,6 +26,7 @@ import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/nav/gps_glide.dart';
 import 'package:opview/services/nav/mapbox.dart';
 import 'package:opview/services/nav/mapbox_style.dart';
+import 'package:opview/services/rivian/rivian_data.dart';
 
 const navRouteColor = Color(0xFF3D8BFF);
 const navPinColor = Color(0xFFFF4D4D);
@@ -69,6 +70,14 @@ String _hex(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(
 // MapLibre's sources, layers and images for the route, the truck and the pin
 const _routeSource = 'riview-route', _meSource = 'riview-me', _destSource = 'riview-dest';
 const _meImage = 'riview-me', _pinImage = 'riview-pin';
+// the Rivian's trip (Rivian Navigation Sync): its whole outline dotted, and its stops
+const _tripSource = 'riview-trip', _stopsSource = 'riview-stops', _chargerImage = 'riview-charger';
+const navChargerColor = Color(0xFFFFA463);
+
+/// what about the Rivian's trip the map draws, to redraw only when that changes (rivianState comes every second)
+String _tripKey(RivianTrip? t) => t == null
+    ? ''
+    : '${t.stops.length}|${t.nextStopIndex}|${t.outline.length}|${t.stops.first.lat},${t.stops.first.lon}|${t.last.lat},${t.last.lon}';
 const _noFeatures = <String, dynamic>{'type': 'FeatureCollection', 'features': <dynamic>[]};
 
 Map<String, dynamic> _point(double lat, double lon, [Map<String, dynamic> props = const {}]) => {
@@ -176,6 +185,8 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
   ml.MapLibreMapController? _ml;
   bool _mlReady = false;
   int _mlRouteLength = -1;
+  String? _mlTripKey;  // the trip on the vector map; null: not drawn yet on this style
+  String _lastTripKey = '';
   int _styleRuns = 0;
   (double, double, double, double)? _lastTarget;  // the camera's last place: lat, lon, bearing, zoom
   // the zoom while following, kept here: the camera's own is mid-way through any animation
@@ -247,7 +258,10 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
   void _changed() {
     final gps = st.gpsFix ? (st.gpsLat, st.gpsLon, st.gpsBearing) : null;
     final routeChanged = st.navRoute.length != _lastRouteLength;
-    if (gps == _lastGps && !routeChanged) return;
+    final tripKey = _tripKey(st.rivian?.trip);
+    final tripChanged = tripKey != _lastTripKey;
+    _lastTripKey = tripKey;
+    if (gps == _lastGps && !routeChanged && !tripChanged) return;
     if (gps != _lastGps) {
       if (gps == null) {
         _glide.reset();
@@ -374,14 +388,14 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
     final run = ++_styleRuns;
     bool stale() => !mounted || run != _styleRuns || !identical(_ml, m);
     // what an earlier, unfinished run left on this style
-    for (final l in ['riview-me', 'riview-dest', 'riview-route', 'riview-route-casing']) {
+    for (final l in ['riview-me', 'riview-dest', 'riview-stops', 'riview-route', 'riview-route-casing', 'riview-trip']) {
       try {
         await m.removeLayer(l);
       } catch (_) {
         // not there: a fresh style
       }
     }
-    for (final src in [_meSource, _destSource, _routeSource]) {
+    for (final src in [_meSource, _destSource, _stopsSource, _routeSource, _tripSource]) {
       try {
         await m.removeSource(src);
       } catch (_) {
@@ -394,11 +408,22 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
       // stays upright
       await m.addImage(_meImage, await _iconPng(Icons.navigation, Colors.white, 64 * u, 36 * u, disc: const Color(0x553D8BFF)), false, 3);
       await m.addImage(_pinImage, await _iconPng(Icons.location_on, navPinColor, 56 * u, 56 * u), false, 3);
+      await m.addImage(_chargerImage, await _iconPng(Icons.bolt, const Color(0xFF0B0C0D), 44 * u, 30 * u, disc: navChargerColor), false, 3);
+      await m.addGeoJsonSource(_tripSource, _noFeatures);
+      await m.addGeoJsonSource(_stopsSource, _noFeatures);
       await m.addGeoJsonSource(_routeSource, _noFeatures);
       await m.addGeoJsonSource(_destSource, _noFeatures);
       await m.addGeoJsonSource(_meSource, _noFeatures);
       // the route under the street names, as in Mapbox's own navigation
       final below = _style?.firstSymbolLayer;
+      // the Rivian's whole trip, dotted, under the comma's route
+      await m.addLineLayer(
+        _tripSource,
+        'riview-trip',
+        ml.LineLayerProperties(lineColor: _hex(navRouteColor), lineWidth: 6 * u, lineOpacity: 0.8, lineCap: 'round', lineDasharray: [0.1, 2.2]),
+        belowLayerId: below,
+        enableInteraction: false,
+      );
       await m.addLineLayer(
         _routeSource,
         'riview-route-casing',
@@ -426,6 +451,18 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
         enableInteraction: false,
       );
       await m.addSymbolLayer(
+        _stopsSource,
+        'riview-stops',
+        const ml.SymbolLayerProperties(
+          iconImage: ['match', ['get', 'kind'], 'charger', _chargerImage, _pinImage],
+          iconAnchor: ['match', ['get', 'kind'], 'charger', 'center', 'bottom'],
+          iconRotationAlignment: 'viewport',
+          iconAllowOverlap: true,
+          iconIgnorePlacement: true,
+        ),
+        enableInteraction: false,
+      );
+      await m.addSymbolLayer(
         _meSource,
         'riview-me',
         const ml.SymbolLayerProperties(
@@ -444,6 +481,7 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
     if (stale()) return;
     _mlReady = true;
     _mlRouteLength = -1;
+    _mlTripKey = null;
     _lastTarget = null;
     _syncLayers();
     _place();
@@ -460,7 +498,50 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
       _meSource,
       me != null && !_follow ? _point(me.latitude, me.longitude, {'bearing': st.gpsBearing}) : _noFeatures,
     )));
-    unawaited(_quietly(m.setGeoJsonSource(_destSource, dest == null ? _noFeatures : _point(dest.latitude, dest.longitude))));
+    final trip = st.rivian?.trip;
+    // with a Rivian trip its stops are drawn instead (the comma's destination is its next stop)
+    unawaited(_quietly(m.setGeoJsonSource(_destSource, dest == null || trip != null ? _noFeatures : _point(dest.latitude, dest.longitude))));
+    final tripKey = _tripKey(trip);
+    if (tripKey != _mlTripKey) {
+      _mlTripKey = tripKey;
+      unawaited(_quietly(m.setGeoJsonSource(
+        _tripSource,
+        trip == null || trip.outline.length < 2
+            ? _noFeatures
+            : {
+                'type': 'FeatureCollection',
+                'features': [
+                  {
+                    'type': 'Feature',
+                    'properties': <String, dynamic>{},
+                    'geometry': {
+                      'type': 'LineString',
+                      'coordinates': [for (final (lat, lon) in trip.outline) [lon, lat]],
+                    },
+                  },
+                ],
+              },
+      )));
+      unawaited(_quietly(m.setGeoJsonSource(
+        _stopsSource,
+        trip == null
+            ? _noFeatures
+            : {
+                'type': 'FeatureCollection',
+                'features': [
+                  for (final s in trip.ahead)
+                    {
+                      'type': 'Feature',
+                      'properties': {'kind': s.charger ? 'charger' : 'place'},
+                      'geometry': {
+                        'type': 'Point',
+                        'coordinates': [s.lon, s.lat],
+                      },
+                    },
+                ],
+              },
+      )));
+    }
     if (st.navRoute.length != _mlRouteLength) {
       _mlRouteLength = st.navRoute.length;
       unawaited(_quietly(m.setGeoJsonSource(
@@ -659,6 +740,7 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
     // the mockup's size scaled by `unit` on a head unit, fixed iOS points on a phone
     double s(double mockup, double onPhone) => phone ? onPhone : mockup * u;
     final vector = _vector(context);
+    final trip = st.rivian?.trip;
     if (!vector && _ml != null) {
       // back to the raster map (the style failed): the MapLibre map is gone
       _ml = null;
@@ -692,12 +774,36 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
                 tileProvider: _tileProvider,
                 maxZoom: 19,
               ),
+            if (trip != null && trip.outline.length >= 2)
+              PolylineLayer(polylines: [
+                Polyline(
+                  points: [for (final (lat, lon) in trip.outline) LatLng(lat, lon)],
+                  strokeWidth: 6 * u,
+                  color: navRouteColor.withValues(alpha: 0.8),
+                  pattern: const StrokePattern.dotted(),
+                ),
+              ]),
             if (route.length >= 2)
               PolylineLayer(polylines: [
                 Polyline(points: route, strokeWidth: 9 * u, color: navRouteColor, borderStrokeWidth: 3 * u, borderColor: const Color(0xFF0B3C8C)),
               ]),
             MarkerLayer(markers: [
-              if (dest != null)
+              for (final stop in trip?.ahead ?? const <RivianStop>[])
+                Marker(
+                  point: LatLng(stop.lat, stop.lon),
+                  width: 44 * u,
+                  height: (stop.charger ? 44.0 : 56.0) * u,
+                  alignment: stop.charger ? Alignment.center : Alignment.topCenter,
+                  rotate: true,
+                  child: stop.charger
+                      ? Container(
+                          key: const ValueKey('navChargerStop'),
+                          decoration: const BoxDecoration(color: navChargerColor, shape: BoxShape.circle),
+                          child: Icon(Icons.bolt, color: const Color(0xFF0B0C0D), size: 30 * u),
+                        )
+                      : Icon(Icons.location_on, key: const ValueKey('navRivianStop'), color: navPinColor, size: 56 * u),
+                ),
+              if (dest != null && trip == null)
                 Marker(
                   point: dest,
                   width: 44 * u,

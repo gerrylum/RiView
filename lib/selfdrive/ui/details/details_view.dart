@@ -13,6 +13,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/details/details_format.dart';
+import 'package:opview/selfdrive/ui/details/truck_view.dart';
 import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart';
 import 'package:opview/selfdrive/ui/onroad/exp_button.dart' show angleColor, torqueColor;
 import 'package:opview/selfdrive/ui/onroad/model_renderer.dart';
@@ -59,6 +60,9 @@ const detailsGapTooClose = 0.8;  // s
 const detailsGapClose = 1.4;     // s
 const detailsGapScale = 3.0;     // s at the right end of the bar
 
+/// Details shows the TRUCK/SUV page (Rivian's data) rather than the driving cards; for this run of the app
+final detailsTruckPage = ValueNotifier<bool>(false);
+
 class DetailsView extends StatelessWidget {
   final UIState uiState;
 
@@ -74,6 +78,19 @@ class DetailsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // a Rivian: DRIVE | TRUCK switches between the driving cards and Rivian's data about the vehicle
+    return ValueListenableBuilder<bool>(
+      valueListenable: detailsTruckPage,
+      builder: (context, truck, _) => truck && uiState.brand == 'rivian'
+          ? ThrottledByVersion(
+              state: uiState,
+              builder: (_) => TruckView(uiState: uiState, phone: phone || cameraWindow == null, onDrive: () => detailsTruckPage.value = false),
+            )
+          : _drive(),
+    );
+  }
+
+  Widget _drive() {
     return LayoutBuilder(builder: (context, c) {
       final camera = cameraWindow;
       if (camera == null) {
@@ -224,6 +241,15 @@ class _Cards extends StatelessWidget {
         _fig('RIGHT LANE', prob(2)),
       ]),
     ];
+    // a Rivian: DRIVE | TRUCK above the rows
+    if (st.brand == 'rivian') {
+      rows.insert(
+          0,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DetailsPageSwitch(truck: false, truckLabel: truckPageLabel(st), onChanged: (truck) => detailsTruckPage.value = truck, unit: 1, phone: true),
+          ));
+    }
     return ListView.separated(
       padding: EdgeInsets.zero,
       physics: const ClampingScrollPhysics(),
@@ -336,6 +362,7 @@ class _Cards extends StatelessWidget {
     final right = _trace('LAT ACCEL · 10 s', st.latAccelWantHistory, st.latAccelGotHistory, lo: -2, hi: 2);
     return _card(
       'STEERING',
+      lead: _pageSwitch(),
       [
         _chip(mode, modeColor, solid: true),
         if (on)
@@ -479,9 +506,14 @@ class _Cards extends StatelessWidget {
 
   // -- pieces --
 
+  /// DRIVE | TRUCK, on a Rivian
+  Widget? _pageSwitch() => st.brand == 'rivian'
+      ? DetailsPageSwitch(truck: false, truckLabel: truckPageLabel(st), onChanged: (truck) => detailsTruckPage.value = truck, unit: u, phone: phone)
+      : null;
+
   /// a card: title and chips along the top, then [body] filling the rest. A body too tall
-  /// for a short screen scrolls rather than overflowing
-  Widget _card(String title, List<Widget> chips, Widget body) {
+  /// for a short screen scrolls rather than overflowing. [lead] (the page switch) goes before the title
+  Widget _card(String title, List<Widget> chips, Widget body, {Widget? lead}) {
     return Container(
       key: ValueKey('detailsCard_$title'),
       padding: EdgeInsets.fromLTRB(24 * u, 20 * u, 24 * u, 16 * u),
@@ -494,6 +526,7 @@ class _Cards extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
+            if (lead != null) ...[lead, SizedBox(width: 16 * u)],
             Flexible(
               child: FittedBox(
                 fit: BoxFit.scaleDown,

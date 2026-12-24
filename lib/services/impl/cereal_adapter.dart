@@ -149,6 +149,12 @@ class CerealAdapter implements TelemetryAdapter {
       case 'driverMonitoringState':
         state.applyDriverMonitoringState(data);
         return false;
+      case 'rivianState': // Rivian's vehicle data and trip, from the comma's rivian_bridge
+        state.applyRivianState(data);
+        return false;
+      case 'powerSplit': // each axle's torque, from the truck's CAN bus
+        state.applyPowerSplit(data);
+        return false;
       default:
         return false;
     }

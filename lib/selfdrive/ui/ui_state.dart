@@ -8,6 +8,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:opview/services/nav/nav_guidance.dart';
+import 'package:opview/services/rivian/rivian_data.dart';
 
 // -- constants --
 
@@ -219,6 +220,17 @@ class UIState extends ChangeNotifier {
   // carParams / carControl / carOutput — for the Rivian angle/torque wheel tint
   String brand = '';
   int carFlags = 0;
+
+  /// R1T or R1S (opviewParams CarModel, from the VIN's model line); empty from a comma that doesn't say
+  String carModel = '';
+
+  /// Rivian's vehicle data and trip (rivianState), and when it arrived; null until the comma sends any
+  RivianData? rivian;
+  DateTime? rivianAt;
+
+  /// the power split from the truck's CAN bus (powerSplit, 10 a second), and when it arrived
+  PowerSplit? powerSplit;
+  DateTime? powerSplitAt;
 
   /// the car's measured maximum lateral acceleration (carParams.maxLateralAccel, 2.5 m/s² on a
   /// Rivian): full scale on the torque bar. webrtcd sends it with the params once it has it
@@ -535,6 +547,7 @@ class UIState extends ChangeNotifier {
     showBlindSpot = data['BlindSpot'] as bool? ?? false;
     // car make and flags (carParams is only published every ~50 s)
     brand = data['CarBrand'] as String? ?? brand;
+    carModel = data['CarModel'] as String? ?? carModel;
     carFlags = (data['CarFlags'] as num?)?.toInt() ?? carFlags;
     final maxLat = (data['CarMaxLateralAccel'] as num?)?.toDouble();
     if (maxLat != null && maxLat.isFinite && maxLat > 0.1) maxLateralAccel = maxLat;
@@ -572,6 +585,23 @@ class UIState extends ChangeNotifier {
     speedLimitAhead = (data['speedLimitAhead'] as num?)?.toDouble() ?? 0.0;
     speedLimitAheadDistance = (data['speedLimitAheadDistance'] as num?)?.toDouble() ?? 0.0;
     roadName = data['roadName'] as String? ?? '';
+    // no notify — picked up on next modelV2
+  }
+
+  /// rivianState: Rivian's vehicle data from the comma (rivian_bridge), once a second while it changes
+  void applyRivianState(Map<String, dynamic> data) {
+    rivian = RivianData.fromJson(data);
+    rivianAt = DateTime.now();
+    // no notify — picked up on next modelV2
+  }
+
+  /// powerSplit: each axle's torque, relative to none
+  void applyPowerSplit(Map<String, dynamic> data) {
+    final front = data['front'], rear = data['rear'];
+    if (front is num && rear is num) {
+      powerSplit = PowerSplit(front.round(), rear.round());
+      powerSplitAt = DateTime.now();
+    }
     // no notify — picked up on next modelV2
   }
 

@@ -27,6 +27,7 @@ import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/nav/mapbox.dart';
 import 'package:opview/services/nav/places.dart';
 import 'package:opview/services/nav/shared_place.dart';
+import 'package:opview/services/rivian/rivian_data.dart';
 
 typedef PlaceSearch = Future<List<Place>> Function(String query, double? lat, double? lon);
 
@@ -866,6 +867,14 @@ class _NavigateViewState extends State<NavigateView> {
         ],
         SizedBox(height: _s(18, 12)),
         status,
+        // the trip in the Rivian's own navigation (Rivian Navigation Sync on the comma), or how to get it
+        if (st.rivian?.trip case final trip?) ...[
+          SizedBox(height: _s(20, 12)),
+          _rivianTrip(trip),
+        ] else if (st.brand == 'rivian') ...[
+          SizedBox(height: _s(14, 10)),
+          _note('Start the trip in your Rivian to see battery at arrival and charging stops', key: 'navRivianHint', color: _grey),
+        ],
         SizedBox(height: _s(20, 16)),
         Row(children: [
           Expanded(
@@ -888,6 +897,94 @@ class _NavigateViewState extends State<NavigateView> {
           Row(children: [
             Expanded(child: pair.first),
             if (pair.length > 1) ...[SizedBox(width: _s(10, 8)), Expanded(child: pair.last)],
+          ]),
+        ],
+      ]),
+    );
+  }
+
+  /// the Rivian's trip: its stops ahead with arrival time and charge, charging stops' arrive / leave charge, and what's
+  /// on the road ahead (Gerry 2026-12-24, mockup riview-navigate-rivian-trip.png)
+  Widget _rivianTrip(RivianTrip trip) {
+    final metric = st.isMetric;
+    final r = st.rivian!;
+    final at = st.rivianAt;
+    final age = at == null ? null : (r.ageS ?? 0) + DateTime.now().difference(at).inMilliseconds / 1000;
+    // a phone has less room: the next stop and the destination
+    final ahead = trip.ahead;
+    final stops = _phone && ahead.length > 2 ? [ahead.first, ahead.last] : ahead.take(4).toList();
+    final title = TextStyle(color: const Color(0xFFCFCFCF), fontSize: _s(18, 12), fontWeight: FontWeight.w800, letterSpacing: _s(2, 1.2));
+    final name = TextStyle(color: Colors.white, fontSize: _s(22, 15), fontWeight: FontWeight.bold);
+    final sub = TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(19, 13));
+    final time = TextStyle(color: Colors.white, fontSize: _s(24, 16), fontWeight: FontWeight.bold);
+    String at2(DateTime? t) => t == null ? '' : formatArrival(t);
+    Widget stop(RivianStop s) {
+      final arrive = trip.arrivalAt(s);
+      final String detail;
+      final String charge;
+      if (s.charger) {
+        final mins = s.chargeMin?.round();
+        detail = [if (mins != null) 'Charge $mins min', if (s.departure != null) 'leave ${formatArrival(s.departure!)}'].join(' · ');
+        charge = s.arriveSoc != null && s.leaveSoc != null ? '${s.arriveSoc!.round()}% → ${s.leaveSoc!.round()}%' : '';
+      } else {
+        final soc = identical(s, trip.last) ? trip.arriveSoc : s.soc;
+        detail = identical(s, trip.last) ? 'Destination' : 'Stop';
+        charge = soc == null ? '' : '${soc.round()}% left';
+      }
+      return Padding(
+        padding: EdgeInsets.only(top: _s(14, 10)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: _s(30, 22),
+            height: _s(30, 22),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: s.charger ? const Color(0xFFFFA463) : navPinColor, shape: BoxShape.circle),
+            child: Icon(s.charger ? Icons.bolt : Icons.circle, size: _s(s.charger ? 20 : 10, s.charger ? 15 : 8), color: s.charger ? const Color(0xFF0B0C0D) : Colors.white),
+          ),
+          SizedBox(width: _s(14, 10)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: name),
+              if (detail.isNotEmpty) ...[SizedBox(height: _s(4, 2)), Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: sub)],
+            ]),
+          ),
+          SizedBox(width: _s(12, 8)),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(at2(arrive), style: time),
+            if (charge.isNotEmpty) ...[SizedBox(height: _s(4, 2)), Text(charge, style: sub)],
+          ]),
+        ]),
+      );
+    }
+    final incident = trip.incidentsAhead.isEmpty ? null : trip.incidentsAhead.first;
+    final saves = trip.fasterSavesS;
+    final note = incident != null
+        ? ('⚠ ${incident.label} in ${incident.km < 1.6 && !metric ? 'under a mile' : '${fmtDistanceKm(incident.km, metric)} ${distanceUnit(metric)}'}', const Color(0xFFFF9A3C))
+        : (saves != null && saves >= 60 ? ('Faster route found: saves ${(saves / 60).round()} min', const Color(0xFF3ADB6D)) : null);
+    return Container(
+      key: const ValueKey('navRivianTrip'),
+      padding: EdgeInsets.fromLTRB(_s(20, 14), _s(18, 12), _s(20, 14), _s(16, 12)),
+      decoration: BoxDecoration(color: _row, borderRadius: BorderRadius.circular(_s(18, 14))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text("YOUR RIVIAN'S TRIP", maxLines: 1, overflow: TextOverflow.ellipsis, style: title)),
+          if (trip.stops.length > 1)
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: _s(12, 8), vertical: _s(5, 3)),
+              decoration: BoxDecoration(color: const Color(0x26FFA463), borderRadius: BorderRadius.circular(_s(9, 7))),
+              child: Text('STOP ${trip.nextStopIndex + 1} OF ${trip.stops.length}',
+                  style: TextStyle(color: const Color(0xFFFFA463), fontSize: _s(16, 11), fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+            ),
+        ]),
+        for (final s in stops) stop(s),
+        if (note != null || age != null) ...[
+          SizedBox(height: _s(14, 10)),
+          Container(height: 1, color: const Color(0x12FFFFFF)),
+          SizedBox(height: _s(12, 8)),
+          Row(children: [
+            if (note != null) Expanded(child: Text(note.$1, key: const ValueKey('navRivianNote'), maxLines: 1, overflow: TextOverflow.ellipsis, style: sub.copyWith(color: note.$2)))
+            else const Spacer(),
+            if (age != null) Text('Rivian · ${fmtAge(age).toLowerCase()}', style: sub.copyWith(color: _grey)),
           ]),
         ],
       ]),

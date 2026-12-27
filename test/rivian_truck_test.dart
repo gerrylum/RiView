@@ -162,6 +162,13 @@ void main() {
       expect(RivianTrip.fromJson({'stops': [{'kind': 'place', 'name': 'x'}]}), isNull);
     });
 
+    test("the efficiency chart's axis: a few round steps whatever the scale", () {
+      expect(EfficiencyChartPainter.axisStep(3.4), 1.0);
+      expect(EfficiencyChartPainter.axisStep(6.0), 2.0);
+      expect(EfficiencyChartPainter.axisStep(245), 100.0);  // drives the first build mis-measured: two lines, not 122
+      expect(EfficiencyChartPainter.axisStep(0.5), closeTo(0.2, 1e-9));
+    });
+
     test('power split shares, and none while coasting', () {
       expect(const PowerSplit(840, 1160).frontShare, 42);
       expect(const PowerSplit(10, -5).coasting, isTrue);

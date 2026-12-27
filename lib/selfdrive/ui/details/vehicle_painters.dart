@@ -193,13 +193,14 @@ class EfficiencyChartPainter extends CustomPainter {
     final top0 = max(values.reduce(max), average ?? 0) * 1.12;
     final maxV = max(top0, 0.5);
     double yOf(double v) => baseY - (v / maxV) * (baseY - top);
-    // the axis: whole numbers
+    // the axis: at most about four lines, at round steps
     final grid = Paint()
       ..color = const Color(0x12FFFFFF)
       ..strokeWidth = 1;
-    for (var v = 1.0; v < maxV; v += maxV > 6 ? 2 : 1) {
+    final step = axisStep(maxV.toDouble());
+    for (var v = step; v < maxV; v += step) {
       canvas.drawLine(Offset(axisW, yOf(v)), Offset(size.width, yOf(v)), grid);
-      _text(canvas, v.toStringAsFixed(1), Offset(0, yOf(v)), 14 * u, _labelColor, align: _Align.leftMiddle);
+      _text(canvas, step < 1 ? v.toStringAsFixed(1) : v.toStringAsFixed(0), Offset(0, yOf(v)), 14 * u, _labelColor, align: _Align.leftMiddle);
     }
     final avg = average;
     if (avg != null) {
@@ -227,6 +228,16 @@ class EfficiencyChartPainter extends CustomPainter {
             align: _Align.topCentre, bold: true);
       }
       if (isNow) _text(canvas, 'Now', Offset(left + barW / 2, baseY + 5 * u), 13 * u, Colors.white, align: _Align.topCentre, bold: true);
+    }
+  }
+
+  /// a round step (0.5, 1, 2, 5, 10, ...) giving at most four lines under [top]
+  static double axisStep(double top) {
+    for (var mag = 0.1; ; mag *= 10) {
+      for (final m in const [5.0, 10.0, 20.0]) {
+        final step = mag * m / 10;
+        if (top / step <= 4.5) return step;
+      }
     }
   }
 

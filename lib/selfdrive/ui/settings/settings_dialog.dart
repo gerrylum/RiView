@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/settings/settings_page.dart';
 import 'package:opview/selfdrive/ui/shell/app_shell.dart' show shellUnit;
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/nav/places.dart';
@@ -33,7 +34,7 @@ Future<void> showSettingsDialog(
     context: context,
     useSafeArea: false,
     builder: (dialogContext) => Dialog.fullscreen(
-      backgroundColor: Colors.black,
+      backgroundColor: Rv.bg,
       child: LayoutBuilder(
         builder: (context, constraints) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),

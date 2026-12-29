@@ -7,6 +7,7 @@
 import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 
 /// metres: length, body width, front overhang, wheelbase
 const _r1t = (5.51, 2.08, 0.95, 3.45);
@@ -17,7 +18,7 @@ const _edge = Color(0xFF6B7079);
 const _glass = Color(0xFF141518);
 const _panel = Color(0xFF2E3135);
 const _line = Color(0xFF555A61);
-const _wheelEmpty = Color(0xFF2A2C30);
+const _wheelEmpty = Rv.raised;
 
 /// a wheel: a solid colour (fill null), or filled from the bottom by [fill] (0..1) in [color]
 typedef WheelPaint = ({double? fill, Color color});
@@ -170,64 +171,64 @@ class VehicleTopDownPainter extends CustomPainter {
 }
 
 /// the last drives' efficiency as bars with the value inside, the drive in progress as a white bar labelled Now, and a
-/// dashed line at the average
+/// dashed line at the average. Sizes are Rv points times [scale]
 class EfficiencyChartPainter extends CustomPainter {
   final List<double> drives;  // in the driver's units, oldest first
   final double? now;
   final double? average;
-  final double unit;
+  final double scale;
 
-  const EfficiencyChartPainter({required this.drives, this.now, this.average, required this.unit});
+  const EfficiencyChartPainter({required this.drives, this.now, this.average, required this.scale});
 
-  static const _barColor = Color(0xFF4D9DFF);
-  static const _avgColor = Color(0xFFFFA463);
-  static const _labelColor = Color(0xFF8C8C8C);
+  static const _barColor = Rv.blue;
+  static const _avgColor = Rv.orange;
+  static const _labelColor = Rv.text3;
 
   @override
   void paint(Canvas canvas, Size size) {
     final values = [...drives, if (now != null) now!];
     if (values.isEmpty) return;
-    final u = unit;
-    final axisW = 34 * u, labelH = 26 * u, top = 18 * u;
+    final u = scale;
+    final axisW = 24 * u, labelH = 16 * u, top = 8 * u;
     final baseY = size.height - labelH;
     final top0 = max(values.reduce(max), average ?? 0) * 1.12;
     final maxV = max(top0, 0.5);
     double yOf(double v) => baseY - (v / maxV) * (baseY - top);
     // the axis: at most about four lines, at round steps
     final grid = Paint()
-      ..color = const Color(0x12FFFFFF)
+      ..color = Rv.line
       ..strokeWidth = 1;
     final step = axisStep(maxV.toDouble());
     for (var v = step; v < maxV; v += step) {
       canvas.drawLine(Offset(axisW, yOf(v)), Offset(size.width, yOf(v)), grid);
-      _text(canvas, step < 1 ? v.toStringAsFixed(1) : v.toStringAsFixed(0), Offset(0, yOf(v)), 14 * u, _labelColor, align: _Align.leftMiddle);
+      _text(canvas, step < 1 ? v.toStringAsFixed(1) : v.toStringAsFixed(0), Offset(0, yOf(v)), 11 * u, _labelColor, align: _Align.leftMiddle);
     }
     final avg = average;
     if (avg != null) {
       final dash = Paint()
         ..color = _avgColor
-        ..strokeWidth = 2 * u;
+        ..strokeWidth = 1.5 * u;
       final yy = yOf(avg);
-      for (var xx = axisW; xx < size.width; xx += 11 * u) {
-        canvas.drawLine(Offset(xx, yy), Offset(min(xx + 6 * u, size.width), yy), dash);
+      for (var xx = axisW; xx < size.width; xx += 8 * u) {
+        canvas.drawLine(Offset(xx, yy), Offset(min(xx + 4 * u, size.width), yy), dash);
       }
     }
     // ten slots, so the bars keep their width as drives build up
     final slots = max(values.length, drives.length < 10 && now != null ? 11 : 10);
-    final gap = 8 * u;
-    final barW = (size.width - axisW - 6 * u - gap * (slots - 1)) / slots;
+    final gap = 6 * u;
+    final barW = (size.width - axisW - 4 * u - gap * (slots - 1)) / slots;
     for (var i = 0; i < values.length; i++) {
       final v = values[i];
       final isNow = now != null && i == values.length - 1;
-      final left = axisW + 6 * u + i * (barW + gap);
+      final left = axisW + 4 * u + i * (barW + gap);
       final rect = RRect.fromLTRBR(left, yOf(v), left + barW, baseY, Radius.circular(4 * u));
       canvas.drawRRect(rect, Paint()..color = isNow ? Colors.white : _barColor);
       final insideTop = yOf(v) + 4 * u;
-      if (baseY - insideTop > 16 * u) {
-        _text(canvas, v.toStringAsFixed(1), Offset(left + barW / 2, insideTop), 13 * u, const Color(0xFF0B0C0D),
+      if (baseY - insideTop > 14 * u && barW > 20 * u) {
+        _text(canvas, v.toStringAsFixed(1), Offset(left + barW / 2, insideTop), 11 * u, const Color(0xFF0B0C0D),
             align: _Align.topCentre, bold: true);
       }
-      if (isNow) _text(canvas, 'Now', Offset(left + barW / 2, baseY + 5 * u), 13 * u, Colors.white, align: _Align.topCentre, bold: true);
+      if (isNow) _text(canvas, 'Now', Offset(left + barW / 2, baseY + 4 * u), 11 * u, Colors.white, align: _Align.topCentre, bold: true);
     }
   }
 
@@ -256,7 +257,7 @@ class EfficiencyChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(EfficiencyChartPainter old) =>
-      old.now != now || old.average != average || old.unit != unit || !_listEquals(old.drives, drives);
+      old.now != now || old.average != average || old.scale != scale || !_listEquals(old.drives, drives);
 
   static bool _listEquals(List<double> a, List<double> b) {
     if (a.length != b.length) return false;

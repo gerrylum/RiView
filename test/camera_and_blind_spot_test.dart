@@ -62,7 +62,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('settingsCat_comma')));
       await tester.pumpAndSettle();
-      expect(find.text('CAMERA'), findsOneWidget);
+      expect(find.text('Camera'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('choice_camera_Road')));
       await tester.pumpAndSettle();
       expect(settings.cameraMode, CameraMode.road);

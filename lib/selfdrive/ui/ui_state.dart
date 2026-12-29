@@ -546,8 +546,11 @@ class UIState extends ChangeNotifier {
     showTurnSignals = data['ShowTurnSignals'] as bool? ?? false;
     showBlindSpot = data['BlindSpot'] as bool? ?? false;
     // car make and flags (carParams is only published every ~50 s)
+    final car = (brand, carModel);
     brand = data['CarBrand'] as String? ?? brand;
     carModel = data['CarModel'] as String? ?? carModel;
+    // parked, no modelV2 comes to redraw: a Rivian's TRUCK page must show up without it
+    if ((brand, carModel) != car) _notify();
     carFlags = (data['CarFlags'] as num?)?.toInt() ?? carFlags;
     final maxLat = (data['CarMaxLateralAccel'] as num?)?.toDouble();
     if (maxLat != null && maxLat.isFinite && maxLat > 0.1) maxLateralAccel = maxLat;

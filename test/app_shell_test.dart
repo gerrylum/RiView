@@ -3,12 +3,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:opview/selfdrive/ui/details/details_view.dart' show detailsTruckPage;
 import 'package:opview/selfdrive/ui/navigate/nav_map.dart';
+import 'package:opview/services/impl/cereal_adapter.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/selfdrive/ui/onroad/clock_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart';
 import 'package:opview/selfdrive/ui/settings/settings_page.dart';
 import 'package:opview/selfdrive/ui/shell/app_shell.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart';
 import 'package:opview/selfdrive/ui/shell/status_bar.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
@@ -217,8 +220,9 @@ void main() {
       await tester.pumpWidget(_shell(_withDevice(), settings));
       expect(find.byKey(const ValueKey('statusBar')), findsNothing);
       final details = tester.getRect(find.byKey(const ValueKey('statusDetails')));
-      expect(tester.getRect(find.byType(AugmentedRoadView)).bottom, details.top - 6);
-      expect(details.bottom, 1000 - 6);
+      final pad = Rv.s4 * RvScale.forScreen(const Size(1920, 1000), phone: false);
+      expect(tester.getRect(find.byType(AugmentedRoadView)).bottom, closeTo(details.top - pad, 0.01));
+      expect(details.bottom, closeTo(1000 - pad, 0.01));
     });
 
     testWidgets('Settings in the menu opens Settings in the camera area; Done goes back', (tester) async {
@@ -564,7 +568,7 @@ void main() {
     });
 
   group('phone', () {
-      testWidgets('upright: header, camera, the figures as a grid, the Details row, the menu along the bottom; one 16 pt margin', (tester) async {
+      testWidgets('upright: header, camera, the figures as tiles, the Details row, the menu along the bottom; one 16 pt margin', (tester) async {
         _screen(tester, 393, 852);
         await tester.pumpWidget(_shell(_withDevice()..isConnected = true, AppSettings()));
         final header = tester.getRect(find.byKey(const ValueKey('phoneHeader')));
@@ -597,7 +601,7 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
-      testWidgets('upright, Details opens the condensed cards under its row; nothing above them moves', (tester) async {
+      testWidgets('upright, Details puts the condensed cards under the tiles and its row; nothing above them moves', (tester) async {
         _screen(tester, 430, 932);
         final settings = AppSettings();
         await tester.pumpWidget(_shell(_withDevice()..isConnected = true, settings));
@@ -610,21 +614,102 @@ void main() {
         final cards = tester.getRect(find.byKey(const ValueKey('detailsView')));
         expect(cards.top, greaterThan(button.bottom));
         expect(tester.getRect(find.byType(AugmentedRoadView)), camera);
-        expect(tester.getRect(find.byKey(const ValueKey('statusBar'))), grid);
         expect(tester.getRect(find.byKey(const ValueKey('statusDetails'))), button);
-        // all four cards, above the menu without scrolling, on a standard iPhone
-        final rail = tester.getRect(find.byKey(const ValueKey('menuRail')));
-        for (final t in ['STEERING', 'SPEED', 'LEAD', 'DRIVER']) {
-          final card = tester.getRect(find.byKey(ValueKey('detailsCard_$t')));
-          expect(card.bottom, lessThanOrEqualTo(rail.top), reason: t);
-        }
+        expect(tester.getRect(find.byKey(const ValueKey('statusBar'))), grid, reason: 'the tiles stay');
         await tester.tap(find.byKey(const ValueKey('statusDetails')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('detailsView')), findsNothing);
+        expect(tester.getRect(find.byKey(const ValueKey('statusBar'))), grid);
         expect(tester.takeException(), isNull);
       });
 
-      testWidgets('upright Navigate: the search above the map, on the 16 pt margin; places wrap; 44 pt targets', (tester) async {
+      // the page with the video never scrolls: all four cards above the menu, from an iPhone SE to a Pro Max
+      for (final (w, h) in const [(375.0, 667.0), (393.0, 852.0), (430.0, 932.0), (412.0, 915.0)]) {
+        for (final rivian in [false, true]) {
+          testWidgets('upright ${w.toInt()}x${h.toInt()}${rivian ? ', a Rivian' : ''}: the four cards fit, nothing scrolls', (tester) async {
+            _screen(tester, w, h);
+            final st = _withDevice()..isConnected = true;
+            if (rivian) st.applyOpviewParams({'CarBrand': 'rivian'});
+            await tester.pumpWidget(_shell(st, AppSettings()..detailsOpen = true));
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+            final rail = tester.getRect(find.byKey(const ValueKey('menuRail')));
+            // the tiles stay over the Details row and its cards
+            final tiles = tester.getRect(find.byKey(const ValueKey('statusBar')));
+            expect(tiles.bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey('statusDetails'))).top));
+            if (rivian) expect(tester.getRect(find.byKey(const ValueKey('pageDots'))).bottom, lessThanOrEqualTo(rail.top));
+            for (final t in ['STEERING', 'SPEED', 'LEAD', 'DRIVER']) {
+              final card = tester.getRect(find.byKey(ValueKey('detailsCard_$t')));
+              // 40 on an iPhone SE: the rows aren't buttons, and the camera needs the room
+              expect(card.height, greaterThanOrEqualTo(40), reason: t);
+              expect(card.bottom, lessThanOrEqualTo(rail.top), reason: t);
+            }
+            // a wide camera: 16:9, or wider on a short phone
+            final camera = tester.getRect(find.byType(AugmentedRoadView));
+            expect(camera.width / camera.height, greaterThanOrEqualTo(16 / 9 - 0.01));
+            // and never a letterbox, even on an iPhone SE with a Rivian's dots
+            expect(camera.width / camera.height, lessThanOrEqualTo(2.8));
+            // nothing scrolls up and down (a Rivian's pages swipe sideways)
+            expect(find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down), findsNothing);
+          });
+        }
+      }
+
+      Future<void> swipe(WidgetTester tester, double dx) async {
+        await tester.drag(find.byKey(const ValueKey('roadPages')), Offset(dx, 0));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('a Rivian: the Road screen swipes to the TRUCK page, dots say which; the video is kept', (tester) async {
+        addTearDown(() => detailsTruckPage.value = false);
+        for (final (w, h) in const [(393.0, 852.0), (852.0, 393.0)]) {
+          _screen(tester, w, h);
+          detailsTruckPage.value = false;
+          final st = _withDevice()..isConnected = true;
+          st.applyOpviewParams({'CarBrand': 'rivian'});
+          await tester.pumpWidget(_shell(st, AppSettings()..detailsOpen = true));
+          await tester.pump();
+          final dots = tester.getRect(find.byKey(const ValueKey('pageDots')));
+          final rail = tester.getRect(find.byKey(const ValueKey('menuRail')));
+          if (h > w) expect(dots.bottom, lessThanOrEqualTo(rail.top));
+          final onScreen = find.byKey(const ValueKey('truckView')).hitTestable();
+          expect(onScreen, findsNothing, reason: '${w}x$h');
+          await swipe(tester, -w * 0.6);
+          expect(onScreen, findsOneWidget, reason: '${w}x$h');
+          expect(detailsTruckPage.value, isTrue);
+          expect(tester.getRect(find.byKey(const ValueKey('pageDots'))), dots);
+          expect(find.byType(AugmentedRoadView).hitTestable(), findsNothing);
+          expect(find.byType(AugmentedRoadView, skipOffstage: false), findsOneWidget, reason: 'kept, so the video does not restart');
+          // Details is not on screen: its button is not green
+          expect(find.byWidgetPredicate((w) => w is DetailsRow && w.on || w is StatusBar && w.detailsOn), findsNothing);
+          // a dot goes to its page
+          await tester.tap(find.byKey(const ValueKey('pageDot_0')));
+          await tester.pumpAndSettle();
+          expect(find.byType(AugmentedRoadView).hitTestable(), findsOneWidget);
+          expect(onScreen, findsNothing);
+          expect(detailsTruckPage.value, isFalse);
+          expect(tester.takeException(), isNull);
+        }
+      });
+
+      testWidgets('parked, nothing but opviewParams comes: a Rivian still gets its pages', (tester) async {
+        _screen(tester, 393, 852);
+        final st = _withDevice()..isConnected = true;
+        await tester.pumpWidget(_shell(st, AppSettings()));
+        expect(find.byKey(const ValueKey('pageDots')), findsNothing);
+        CerealAdapter().apply(st, '{"type": "opviewParams", "data": {"CarBrand": "rivian"}}');
+        await tester.pump();
+        expect(find.byKey(const ValueKey('pageDots')), findsOneWidget);
+      });
+
+      testWidgets('another car: one page, no dots, no swiping', (tester) async {
+        _screen(tester, 393, 852);
+        await tester.pumpWidget(_shell(_withDevice()..isConnected = true, AppSettings()));
+        expect(find.byKey(const ValueKey('pageDots')), findsNothing);
+        expect(find.byKey(const ValueKey('roadPages')), findsNothing);
+      });
+
+      testWidgets('upright Navigate: the map fills the page, the search pill at its top, the places and results under it; 44 pt targets', (tester) async {
         _screen(tester, 393, 852);
         final settings = AppSettings();
         await settings.setNavHome(const Place(name: 'Home base', address: '1 Main St', lat: 33.7, lon: -117.8));
@@ -639,34 +724,60 @@ void main() {
         ));
         await tester.tap(find.byKey(const ValueKey('menu_navigate')));
         await tester.pumpAndSettle();
+        // the map on the page's 16 pt margins; the search pill at its top, in from its edges; the places under it
         final map = tester.getRect(find.byType(NavMap));
-        final panel = tester.getRect(find.byKey(const ValueKey('navSearchPanel')));
+        final field = tester.getRect(find.byKey(const ValueKey('navSearchField')));
+        final chip = tester.getRect(find.byKey(const ValueKey('navChip_Home base')));
         expect(map.left, 16);
-        expect(panel.left, 16);
-        expect(panel.right, 393 - 16);
-        expect(map.top, greaterThan(panel.bottom));
-        // the map takes the rest of the page
-        expect(map.bottom, closeTo(tester.getRect(find.byKey(const ValueKey('menuRail'))).top - 16, 0.5));
-        // results drop over the top of the map
-        expect(find.byKey(const ValueKey('navResultsDrop')), findsNothing);
+        expect(map.right, 393 - 16);
+        expect(field.left, greaterThan(map.left));
+        expect(field.top, greaterThan(map.top));
+        expect(field.top, lessThan(map.top + 40));
+        expect(chip.top, greaterThan(field.bottom));
+        expect(chip.height, greaterThanOrEqualTo(44));
+        // results drop down under the places; the field and places don't move, and the map's buttons stay clear
         await tester.enterText(find.byKey(const ValueKey('navSearchField')), 'found');
         await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();
-        final drop = tester.getRect(find.byKey(const ValueKey('navResultsDrop')));
-        expect(drop.top, map.top);
-        expect(find.byKey(const ValueKey('navResult_Found')), findsOneWidget);
-        expect(find.byType(Wrap), findsWidgets);
-        final chip = tester.getRect(find.byKey(const ValueKey('navChip_Home base')));
-        expect(chip.height, greaterThanOrEqualTo(44));
+        final result = tester.getRect(find.byKey(const ValueKey('navResult_Found')));
+        expect(result.top, greaterThan(chip.bottom));
+        expect(tester.getRect(find.byKey(const ValueKey('navSearchField'))), field);
+        expect(tester.getRect(find.byKey(const ValueKey('navChip_Home base'))), chip);
         final recentre = tester.getRect(find.byKey(const ValueKey('navRecentre')));
         expect(recentre.height, greaterThanOrEqualTo(44));
+        expect(recentre.top, greaterThan(tester.getRect(find.byKey(const ValueKey('navSearchPanel'))).bottom));
         await tester.tap(find.byKey(const ValueKey('navChip_Home base')));
         await tester.pumpAndSettle();
+        // picked: the route's card under the map, on the same margins
         final card = tester.getRect(find.byKey(const ValueKey('navRouteCard')));
         expect(card.left, 16);
         expect(card.right, 393 - 16);
         expect(tester.getRect(find.byKey(const ValueKey('navStart'))).height, greaterThanOrEqualTo(44));
-        expect(tester.getRect(find.byType(NavMap)).bottom, lessThan(card.top));
+        expect(tester.getRect(find.byType(NavMap)).top, lessThan(card.top));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Navigate turned sideways: the search field, focused on open, lets go (iOS scrolled the page after it)', (tester) async {
+        _screen(tester, 393, 852);
+        await tester.pumpWidget(MaterialApp(
+          home: AppShell(
+            uiState: _withDevice()..isConnected = true,
+            settings: AppSettings(),
+            mapTiles: false,
+            sendNavDestination: (_) async => true,
+            placeSearch: (q, lat, lon) async => const [],
+          ),
+        ));
+        await tester.tap(find.byKey(const ValueKey('menu_navigate')));
+        await tester.pumpAndSettle();
+        EditableTextState field() => tester.state<EditableTextState>(find.byType(EditableText));
+        // focused without a keyboard, as on an iPhone, where opening the page focuses it
+        field().widget.focusNode.requestFocus();
+        await tester.pump();
+        expect(field().widget.focusNode.hasFocus, isTrue);
+        _screen(tester, 852, 393);
+        await tester.pumpAndSettle();
+        expect(field().widget.focusNode.hasFocus, isFalse);
         expect(tester.takeException(), isNull);
       });
 
@@ -825,11 +936,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('settingsCat_display')), findsOneWidget);
         expect(find.byKey(const ValueKey('settingsBack')), findsNothing);
-        // iOS grouped rows: on the 16 pt margin, 52 pt tall, each with a chevron
+        // iOS grouped rows in one card on the 16 pt margin (inside its 1 pt edge), 52 pt tall, each with a chevron
         for (final c in SettingsCategory.values) {
           final row = tester.getRect(find.byKey(ValueKey('settingsCat_${c.name}')));
-          expect(row.left, 16, reason: c.name);
-          expect(row.right, 393 - 16, reason: c.name);
+          expect(row.left, 16 + 1, reason: c.name);
+          expect(row.right, 393 - 16 - 1, reason: c.name);
           expect(row.height, greaterThanOrEqualTo(51.9), reason: c.name);
         }
         expect(find.byIcon(Icons.chevron_right), findsNWidgets(SettingsCategory.values.length));

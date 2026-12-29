@@ -149,11 +149,11 @@ void main() {
     testWidgets('brightness on the Display page, updates under Updates & about', (tester) async {
       await open(tester, _updater('0.1.1-mici.4', () => http.Response('{}', 200)));
       await displayPage(tester);
-      expect(find.text('BRIGHTNESS'), findsOneWidget);
-      expect(find.text('UPDATE'), findsNothing);
+      expect(find.text('Brightness'), findsOneWidget);
+      expect(find.text('Update'), findsNothing);
       await updatesTab(tester);
-      expect(find.text('UPDATE'), findsOneWidget);
-      expect(find.text('BRIGHTNESS'), findsNothing);
+      expect(find.text('Update'), findsOneWidget);
+      expect(find.text('Brightness'), findsNothing);
       expect(find.byKey(const ValueKey('updateCheck')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

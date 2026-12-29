@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/selfdrive/ui/shell/app_shell.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/connection_manager.dart';
 import 'package:opview/services/nav/shared_place.dart';
@@ -143,6 +144,8 @@ class _OpviewAppState extends State<OpviewApp> with WidgetsBindingObserver {
         },
       ),
       theme: riviewTheme,
+      // lists stop at their ends: iOS's bounce, against Safari's own, jittered when a scroll ran on past the end
+      scrollBehavior: const MaterialScrollBehavior().copyWith(physics: const ClampingScrollPhysics(), overscroll: false),
       home: ListenableBuilder(
         listenable: Listenable.merge([_uiState, _settings, pipMode]),
         // the floating window shows the camera view alone; otherwise the full screen
@@ -193,71 +196,86 @@ class LifecycleReconnect {
   }
 }
 
-/// the app's look for what Flutter draws by default (popups, their buttons and fields, notes): the
-/// colours, corners and 44 pt targets of the rest of RiView, the same on Android, iPhone and a head unit
+/// the app's look for what Flutter draws by default (popups, their buttons and fields, notes, switches): the Rv
+/// tokens (style/rv.dart), so a dialog is a big-cornered card, a button or a field a pill, the same on every device
 final riviewTheme = () {
-  const blue = Color(0xFF3D8DF5);  // the app's primary button (Settings' Done, Export)
-  const panel = Color(0xFF1C1D20);  // a raised card
-  const field = Color(0xFF2A2B2E);
-  final corner12 = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+  final pill = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rPill));
+  final fieldBorder = OutlineInputBorder(borderRadius: BorderRadius.circular(Rv.rPill), borderSide: BorderSide.none);
   final base = ThemeData.dark(useMaterial3: true);
   // from the app's own type, so popups use the same font as everything else
   final type = base.textTheme;
   final label = type.labelLarge!.copyWith(fontSize: 15, fontWeight: FontWeight.w600, letterSpacing: 0.1);
+  const buttonSize = Size(88, Rv.field);
+  const buttonPad = EdgeInsets.symmetric(horizontal: Rv.s24);
   return base.copyWith(
-    scaffoldBackgroundColor: Colors.black,
-    colorScheme: base.colorScheme.copyWith(primary: blue, onPrimary: Colors.white, surface: panel, error: const Color(0xFFFF6B6B)),
+    scaffoldBackgroundColor: Rv.bg,
+    colorScheme: base.colorScheme.copyWith(
+        primary: Rv.accent, onPrimary: Rv.bg, secondary: Rv.accent, onSecondary: Rv.bg, surface: Rv.card, error: Rv.red),
     dialogTheme: DialogThemeData(
-      backgroundColor: panel,
+      backgroundColor: Rv.card,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0x14FFFFFF))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rSheet), side: const BorderSide(color: Rv.line)),
       barrierColor: const Color(0x99000000),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      // tight, heavy title; quieter body; the buttons kept clear of the card's edge
-      titleTextStyle: type.titleLarge!.copyWith(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.2, height: 1.25),
-      contentTextStyle: type.bodyMedium!.copyWith(color: const Color(0xC7FFFFFF), fontSize: 15, height: 1.4),
-      actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      insetPadding: const EdgeInsets.all(Rv.s24),
+      titleTextStyle: type.titleLarge!.merge(Rv.title),
+      contentTextStyle: type.bodyMedium!.merge(Rv.subtitle),
+      actionsPadding: const EdgeInsets.fromLTRB(Rv.s24, Rv.s8, Rv.s24, Rv.s24),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        foregroundColor: const Color(0xE6FFFFFF),
-        backgroundColor: const Color(0xFF2E3034),  // the app's secondary button
-        minimumSize: const Size(88, 44),
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        shape: corner12,
+        foregroundColor: Rv.text,
+        backgroundColor: Rv.raised, // the app's secondary button
+        minimumSize: buttonSize,
+        padding: buttonPad,
+        shape: pill,
         textStyle: label,
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: blue,
-        foregroundColor: Colors.white,
-        minimumSize: const Size(88, 44),
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        shape: corner12,
+        backgroundColor: Rv.accent,
+        foregroundColor: Rv.bg,
+        minimumSize: buttonSize,
+        padding: buttonPad,
+        shape: pill,
         textStyle: label,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: field,
-      hintStyle: const TextStyle(color: Color(0xFF8C8C8C)),
-      labelStyle: const TextStyle(color: Color(0xFF9A9A9A)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: blue, width: 1.5)),
+      fillColor: Rv.raised,
+      hintStyle: const TextStyle(color: Rv.text3),
+      labelStyle: const TextStyle(color: Rv.text2),
+      contentPadding: const EdgeInsets.symmetric(horizontal: Rv.s20, vertical: Rv.s16),
+      border: fieldBorder,
+      enabledBorder: fieldBorder,
+      focusedBorder: fieldBorder.copyWith(borderSide: const BorderSide(color: Rv.accent, width: 1.5)),
     ),
-    textSelectionTheme: const TextSelectionThemeData(cursorColor: blue, selectionHandleColor: blue),
-    // a short note floats as a rounded card over the screen, not a bar along the bottom edge
+    textSelectionTheme: TextSelectionThemeData(
+        cursorColor: Rv.accent, selectionHandleColor: Rv.accent, selectionColor: Rv.accent.withValues(alpha: 0.35)),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Rv.bg : Rv.text2),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Rv.accent : Rv.raised),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+    ),
+    sliderTheme: SliderThemeData(
+        activeTrackColor: Rv.accent, inactiveTrackColor: Rv.raised, thumbColor: Rv.text, overlayColor: Rv.accent.withValues(alpha: 0.15)),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Rv.card,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Rv.rSheet))),
+    ),
+    // a short note floats as a pill over the screen, not a bar along the bottom edge
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: const Color(0xFF2A2B2E),
+      backgroundColor: Rv.raised,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0x14FFFFFF))),
-      contentTextStyle: type.bodyMedium!.copyWith(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
-      insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      shape: StadiumBorder(side: const BorderSide(color: Rv.line)),
+      contentTextStyle: type.bodyMedium!.merge(Rv.body).copyWith(fontWeight: FontWeight.w500),
+      actionTextColor: Rv.accent,
+      insetPadding: const EdgeInsets.fromLTRB(Rv.edge, 0, Rv.edge, Rv.edge),
     ),
   );
 }();

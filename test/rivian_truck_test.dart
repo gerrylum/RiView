@@ -101,7 +101,7 @@ UIState _rivian({String model = 'R1T', bool trip = true, bool metric = false}) {
   return st;
 }
 
-Widget _truck(UIState st) => MaterialApp(home: Scaffold(body: TruckView(uiState: st, onDrive: () {})));
+Widget _truck(UIState st) => MaterialApp(home: Scaffold(body: TruckView(uiState: st)));
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -202,7 +202,7 @@ void main() {
       expect(textIn('truckShare_FRONT'), '42');
       expect(textIn('truckShare_REAR'), '58');
       expect(find.text('FRONT RIGHT LOW'), findsOneWidget);
-      expect(find.text('CONSERVE'), findsOneWidget);
+      expect(find.text('  ·  Conserve'), findsOneWidget);  // the drive mode, after the range
       expect(find.text('RIVIAN · 8 s AGO'), findsOneWidget);
       expect(find.text('DRIVE'), findsWidgets);
       expect(find.text('Regen limited · costing 12 mi'), findsOneWidget);
@@ -220,7 +220,7 @@ void main() {
     testWidgets('an R1S is an SUV', (tester) async {
       _screen(tester, 1770, 916);
       await tester.pumpWidget(_truck(_rivian(model: 'R1S')));
-      expect(find.text('SUV'), findsOneWidget);
+      expect(find.text('Climate & SUV'), findsOneWidget);
       expect(find.byKey(const ValueKey('truckCard_CLIMATE & SUV')), findsOneWidget);
       final painter = tester.widget<CustomPaint>(find.byKey(const ValueKey('truckTiresDrawing'))).painter as VehicleTopDownPainter;
       expect(painter.suv, isTrue);
@@ -262,29 +262,30 @@ void main() {
 
     testWidgets('a phone held upright: the cards one under the other', (tester) async {
       _screen(tester, 390, 760);
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: TruckView(uiState: _rivian(), onDrive: () {}, phone: true))));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: TruckView(uiState: _rivian(), phone: true))));
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('truckCard_BATTERY & RANGE')), findsOneWidget);
     });
 
-    testWidgets('DRIVE | TRUCK in Details switches pages, on a Rivian only', (tester) async {
-      _screen(tester, 1770, 916);
-      final st = _rivian();
-      Widget details(UIState s) => MaterialApp(home: Scaffold(body: DetailsView(uiState: s, cameraWindow: const ColoredBox(color: Colors.black))));
-      await tester.pumpWidget(details(st));
-      expect(find.byKey(const ValueKey('detailsPageSwitch')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('detailsPageTruck')));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('truckView')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('detailsPageDrive')));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('truckView')), findsNothing);
-      expect(find.byKey(const ValueKey('detailsView')), findsOneWidget);
-      // another make: no switch, and no TRUCK page even if it was left on
-      detailsTruckPage.value = true;
-      await tester.pumpWidget(details(createMockUIState()));
-      expect(find.byKey(const ValueKey('detailsPageSwitch')), findsNothing);
-      expect(find.byKey(const ValueKey('truckView')), findsNothing);
+    testWidgets("sideways, TRUCK is on DRIVE's grid: every card edge stays put, nothing scrolls", (tester) async {
+      for (final (w, h, phone) in const [(1280.0, 720.0, false), (852.0, 393.0, true), (667.0, 375.0, true)]) {
+        _screen(tester, w, h);
+        final st = _rivian();
+        Rect at(String k) => tester.getRect(find.byKey(ValueKey(k)));
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: DetailsView(uiState: st, phone: phone, cameraWindow: const ColoredBox(color: Colors.black)))));
+        final drive = [at('detailsCard_STEERING'), at('detailsCamera'), at('detailsCard_LONGITUDINAL'), at('detailsCard_LEAD'), at('detailsCard_DRIVER & ROAD')];
+        expect(tester.takeException(), isNull, reason: '${w}x$h DRIVE');
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: TruckView(uiState: st, phone: phone))));
+        final truck = [at('truckCard_BATTERY & RANGE'), at('truckCard_TIRES'), at('truckCard_LOAD & EFFICIENCY'), at('truckCard_POWER SPLIT'), at('truckCard_CLIMATE & TRUCK')];
+        for (var i = 0; i < drive.length; i++) {
+          expect(truck[i].left, closeTo(drive[i].left, 0.5), reason: '${w}x$h #$i');
+          expect(truck[i].width, closeTo(drive[i].width, 0.5), reason: '${w}x$h #$i');
+          expect(truck[i].top, closeTo(drive[i].top, 0.5), reason: '${w}x$h #$i');
+          expect(truck[i].height, closeTo(drive[i].height, 0.5), reason: '${w}x$h #$i');
+        }
+        expect(tester.takeException(), isNull, reason: '${w}x$h TRUCK');
+        expect(find.byType(Scrollable), findsNothing, reason: '${w}x$h: no card scrolls');
+      }
     });
   });
 
@@ -343,6 +344,22 @@ void main() {
       await show(tester, routing(_rivian()), w: 390, h: 844);
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('navRivianTrip')), findsOneWidget);
+      expect(find.text('Denver Union Station'), findsOneWidget);
+    });
+
+    testWidgets("an iPhone SE's Navigate area: the next stop, and the card fits", (tester) async {
+      await show(tester, routing(_rivian()), w: 375, h: 520);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Salina'), findsOneWidget);
+      expect(find.text('Denver Union Station'), findsNothing);
+      expect(tester.getRect(find.byKey(const ValueKey('navRouteCard'))).bottom, lessThanOrEqualTo(520));
+    });
+
+    testWidgets('a phone held sideways: the trip in a second column beside the route', (tester) async {
+      await show(tester, routing(_rivian()), w: 760, h: 330);
+      expect(tester.takeException(), isNull);
+      final trip = tester.getRect(find.byKey(const ValueKey('navRivianTrip')));
+      expect(trip.left, greaterThan(tester.getRect(find.byKey(const ValueKey('navEta'))).right));
     });
   });
 }

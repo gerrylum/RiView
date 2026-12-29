@@ -47,7 +47,7 @@
   <title>RiView</title>
   <link rel="manifest" href="manifest.json">
   <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; overscroll-behavior: none; }
     /* a home-screen app on iOS starts one status bar short and doesn't draw the bottom band
        (WebKit bugs 254868, 301994); a 100vh page makes iOS grow it to the whole screen within
        a second of launch, and the app follows. github.com/LivingSparks10/ios-pwa-status-bar-gap */
@@ -68,11 +68,18 @@
        as the safe area, where the app paints that colour anyway. Untouched in a browser tab */
     .edge { display: none; position: fixed; left: 0; right: 0; background: #0E0F10; pointer-events: none; z-index: 1; }
     #edgeTop { top: 0; height: env(safe-area-inset-top); }
-    /* upright, a little past the status bar, over the header's plain top padding (8 pt): iOS
-       samples right at the safe area's edge */
-    @media (orientation: portrait) { #edgeTop { height: calc(env(safe-area-inset-top) + 6px); } }
+    /* a phone, either way up: the safe area plus the app's own plain room at the top (phoneTopRoom
+       in app_shell.dart, 24 pt; keep them equal). Sideways the safe area is 0, and without it the
+       app's top row was blurred */
+    @media (max-width: 500px) { #edgeTop { height: calc(env(safe-area-inset-top) + 24px); } }
+    /* sideways, half that: phoneTopRoom / 2 in app_shell.dart */
+    @media (max-height: 500px) { #edgeTop { height: calc(env(safe-area-inset-top) + 12px); } }
     #edgeBottom { bottom: 0; height: env(safe-area-inset-bottom); }
+    /* upright the tab bar sits 20 px into the home bar's inset (menu_rail.dart): the band stops under its labels */
+    @media (max-width: 500px) { #edgeBottom { height: max(0px, calc(env(safe-area-inset-bottom) - 20px)); } }
     @media (display-mode: fullscreen), (display-mode: standalone) { .edge { display: block; } }
+    /* sideways a scrolling page runs to the screen's bottom edge, so no band there: iOS's own fade over a list's end */
+    @media (max-height: 500px) { #edgeBottom { display: none !important; } }
     /* the loading screen, until the app's first frame: the icon's ring, a faint green glow
        spreading from it, the app's near-black around */
     #splash {
@@ -104,7 +111,13 @@
       return v;
     };
     // the app reads that again once iOS has finished turning (it reports the turn late)
-    const turned = () => [0, 150, 500].forEach((ms) => setTimeout(() => window.riviewInsetsChanged && window.riviewInsetsChanged(), ms));
+    const turned = () => [0, 150, 500].forEach((ms) => setTimeout(() => {
+      window.scrollTo(0, 0);
+      window.riviewInsetsChanged && window.riviewInsetsChanged();
+    }, ms));
+    // the app is one fixed canvas and the page never scrolls: iOS scrolling it anyway (after a focused field, on a
+    // turn) left the app off the screen with no way back, so it's put straight back
+    window.addEventListener('scroll', () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); });
     window.addEventListener('orientationchange', turned);
     if (screen.orientation) screen.orientation.addEventListener('change', turned);
   </script>

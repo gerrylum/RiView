@@ -92,13 +92,23 @@ void main() {
       });
     }
 
-    testWidgets('the camera window is 16:9, top right', (tester) async {
+    testWidgets('one grid of three columns: the camera, top right, over the third, edges in line with the cards', (tester) async {
       _screen(tester, 1770, 916);
       await tester.pumpWidget(_details(createMockUIState()));
       final cam = tester.getRect(find.byKey(const ValueKey('detailsCamera')));
-      expect(cam.width / cam.height, closeTo(16 / 9, 0.01));
-      expect(cam.right, closeTo(1770 - 20, 0.5));
-      expect(cam.top, closeTo(20, 0.5));
+      final steering = tester.getRect(find.byKey(const ValueKey('detailsCard_STEERING')));
+      final longitudinal = tester.getRect(find.byKey(const ValueKey('detailsCard_LONGITUDINAL')));
+      final lead = tester.getRect(find.byKey(const ValueKey('detailsCard_LEAD')));
+      final road = tester.getRect(find.byKey(const ValueKey('detailsCard_DRIVER & ROAD')));
+      // the page's padding is a token (Rv.s8), as TRUCK's
+      expect(cam.right, closeTo(1770 - 8, 0.5));
+      expect(cam.top, closeTo(8, 0.5));
+      expect(cam.left, closeTo(road.left, 0.5));
+      expect(cam.right, closeTo(road.right, 0.5));
+      expect(steering.left, closeTo(longitudinal.left, 0.5));
+      expect(steering.right, closeTo(lead.right, 0.5));
+      expect(longitudinal.width, closeTo(lead.width, 0.5));
+      expect(lead.width, closeTo(road.width, 0.5));
     });
 
     testWidgets('no lead: dashes in the lead card', (tester) async {

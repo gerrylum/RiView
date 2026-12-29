@@ -14,11 +14,14 @@ import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
 import 'package:opview/selfdrive/ui/gallery/gallery_view.dart';
 import 'package:opview/selfdrive/ui/navigate/navigate_view.dart';
 import 'package:opview/selfdrive/ui/details/details_view.dart';
+import 'package:opview/selfdrive/ui/details/truck_view.dart' show TruckView;
+import 'package:opview/selfdrive/ui/onroad/throttled.dart';
+import 'package:opview/selfdrive/ui/shell/page_dots.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
-import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart' show enhancedCornerRadius, enhancedUnit;
 import 'package:opview/selfdrive/ui/settings/settings_page.dart';
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart';
 import 'package:opview/selfdrive/ui/shell/status_bar.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/nav/shared_place.dart';
@@ -33,7 +36,12 @@ const shellRefHeight = 1000.0;
 const shellPortraitRefWidth = 640.0;
 
 /// the menu's and status bar's colour, also behind the notch and home bar
-const shellBarColor = Color(0xFF0E0F10);
+const shellBarColor = Rv.bg;
+
+/// a phone's room at the top, under the safe area, either way up: web/index.html's #edgeTop paints it in the bars'
+/// colour (as tall as the safe area plus this), so iOS 26 doesn't blur the app's top row
+const phoneTopRoom = Rv.s24;
+
 
 /// mockup pixel size on a screen of [size]
 double shellUnit(Size size) =>
@@ -60,8 +68,6 @@ bool isPhoneScreen(Size size) =>
 /// upright, the driving view is this shape (the camera is cropped at the sides, as when wide)
 const portraitRoadAspect = 4 / 3;
 
-/// upright, the room kept under the figures for the four condensed Details cards (iOS points)
-const _uprightCardsHeight = 4 * 62.0 + 3 * 8;
 
 class AppShell extends StatefulWidget {
   final UIState uiState;
@@ -154,6 +160,10 @@ class _AppShellState extends State<AppShell> {
   String? _shareText;
   int _shareId = 0;
   bool _wasConnected = false;
+  late bool _rivian = uiState.brand == 'rivian';
+
+  /// the Road screen's pages, on a Rivian; the TRUCK page is kept while the app runs
+  late final _pager = PageController(initialPage: detailsTruckPage.value ? 1 : 0);
   bool _explaining = false;
 
   // the camera alone, without the menu and status bar: a tap on the driving view
@@ -194,6 +204,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    _pager.dispose();
     uiState.removeListener(_onUiState);
     widget.sharedPlaces?.removeListener(_onShared);
     super.dispose();
@@ -201,6 +212,9 @@ class _AppShellState extends State<AppShell> {
 
   // connected: start keeping the buffer (the first time ever, after the explainer)
   void _onUiState() {
+    // a Rivian (opviewParams): the Road screen gets its TRUCK page
+    final rivian = uiState.brand == 'rivian';
+    if (rivian != _rivian) setState(() => _rivian = rivian);
     final connected = uiState.isConnected;
     if (connected && !_wasConnected) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _startBuffer());
@@ -308,15 +322,18 @@ class _AppShellState extends State<AppShell> {
     // upright the menu row runs under the home bar, its colour filling it
     final homeBar = screen.height > screen.width ? MediaQuery.paddingOf(context).bottom : 0.0;
     // sideways, the screen's right edge: a notch's inset, else a 16 pt margin (a foldable has none)
-    final rightGap = max(0.0, 16 - MediaQuery.paddingOf(context).right);
-    return Scaffold(
+    final rightGap = max(0.0, Rv.edge - MediaQuery.paddingOf(context).right);
+    final k = RvScale.forScreen(screen, phone: isPhoneScreen(screen));
+    return RvScale(scale: k, child: Scaffold(
       backgroundColor: shellBarColor,
       // the keyboard covers the bottom of the screen rather than shrinking it: the app is sized
       // to the screen (shellUnit), so a shorter body would draw everything smaller. Navigate's
       // search makes room above the keyboard itself
       resizeToAvoidBottomInset: false,
-      // clear of notches, the Dynamic Island and the home bar
-      body: SafeArea(bottom: homeBar == 0, child: LayoutBuilder(builder: (context, constraints) {
+      // clear of notches and the Dynamic Island. The bottom edge is each layout's own: upright the menu row runs under the
+      // home bar; sideways a page that scrolls runs to the screen's edge (so it reads as scrolling) and keeps its last
+      // row clear of the home bar itself, the others stop above it
+      body: SafeArea(bottom: false, child: LayoutBuilder(builder: (context, constraints) {
         final phone = isPhoneScreen(screen);
         final unit = phone ? max(shellUnit(constraints.biggest), phoneMinUnit) : shellUnit(constraints.biggest);
         final upright = constraints.maxHeight > constraints.maxWidth;
@@ -350,7 +367,8 @@ class _AppShellState extends State<AppShell> {
             itemGap: phone && !upright ? 8 : null,
             phone: phone,
             horizontal: upright,
-            bottomInset: homeBar,
+            // a little under the home bar's inset: the tabs sat high above it
+            bottomInset: max(0.0, homeBar - 20),
             onSelect: (item) => _onMenu(context, item));
         final statusShown = settings.shows(DriveSection.statusBar) && !videoOnly;
         final camera = AugmentedRoadView(
@@ -375,7 +393,32 @@ class _AppShellState extends State<AppShell> {
         );
         void toggleDetails() => settings.setDetailsOpen(!settings.detailsOpen);
         // green exactly while the Details panels are on screen: sideways, the connecting screen covers them
-        final detailsLive = settings.detailsOpen && _page == null && !videoOnly && (upright || uiState.isConnected);
+        final detailsLive = settings.detailsOpen && _page == null && !videoOnly && (upright || uiState.isConnected) && !(_rivian && detailsTruckPage.value);
+        // sideways: the status bar (or, hidden, Details alone) under the camera. On a Rivian's Road screen it is part of
+        // the driving page and swipes with it, as the tiles do upright
+        final barOnPage = !upright && _page == null && _rivian && !videoOnly;
+        Widget? bar() {
+          if (statusShown && !upright && (!phone || _page == null || _page == ShellPage.navigate)) {
+            return StatusBar(
+              uiState: uiState,
+              clockMode: settings.clockMode,
+              unit: unit,
+              onDetails: _page == null ? toggleDetails : null,
+              detailsOn: detailsLive,
+              phone: phone,
+            );
+          }
+          // the status bar hidden: Details keeps its place on the Road screen
+          if (!upright && _page == null && !videoOnly) {
+            return Container(
+              color: shellBarColor,
+              padding: EdgeInsets.symmetric(horizontal: Rv.s8 * k, vertical: Rv.s4 * k),
+              alignment: Alignment.centerLeft,
+              child: DetailsButton(on: detailsLive, onTap: toggleDetails, unit: unit, phone: phone),
+            );
+          }
+          return null;
+        }
         final main = KeyedSubtree(
           key: _captureKey,
           child: Column(
@@ -385,46 +428,70 @@ class _AppShellState extends State<AppShell> {
                 // pages get the camera's rounded corners
                 child: LayoutBuilder(
                   builder: (context, area) => ClipRRect(
-                    borderRadius: BorderRadius.circular(enhancedCornerRadius * enhancedUnit(area.biggest)),
+                    borderRadius: BorderRadius.circular(Rv.rCard * Rv.scale(context)),
                     child: Stack(fit: StackFit.expand, children: [
                   // kept while a page is open, so the video does not restart
                   Offstage(
                     offstage: _page != null,
-                    child: upright
-                          // upright, in iOS points: the camera at the top, then the comma's figures as a grid,
-                          // then the Details row; Details opens the condensed cards under it. Nothing above the
-                          // cards moves. The camera is as tall as leaves the cards room, 16:9 to 4:3
+                    child: _roadPages(
+                      upright: upright,
+                      barHeight: barOnPage && statusShown ? (w) => statusBarHeightFor(w, unit, phone: phone) : null,
+                      phone: phone,
+                      single: !_rivian || videoOnly,
+                      drive: upright
+                          // upright, in iOS points: the camera, the comma's figures as tiles, the Details row, then
+                          // Details' four condensed cards. Nothing above the cards moves when Details opens, and the
+                          // page with the video never scrolls
                           ? Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              padding: const EdgeInsets.symmetric(horizontal: Rv.edge),
                               child: LayoutBuilder(builder: (context, c) {
-                                // the gaps, the grid (two 52 pt rows), the Details row and the cards
-                                const below = 8 + 12 + 112 + 12 + 44 + 8 + _uprightCardsHeight + 12;
                                 final w = c.maxWidth;
-                                final cameraHeight = videoOnly ? min(c.maxHeight, w / portraitRoadAspect) : (c.maxHeight - below).clamp(w * 9 / 16, w * 3 / 4);
-                                return Column(
-                                  mainAxisAlignment: videoOnly ? MainAxisAlignment.center : MainAxisAlignment.start,
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    if (!videoOnly) const SizedBox(height: 8),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(enhancedCornerRadius * enhancedUnit(Size(w, cameraHeight))),
-                                      child: SizedBox(height: cameraHeight, child: road),
-                                    ),
-                                    if (!videoOnly) ...[
-                                      if (statusShown) ...[
-                                        const SizedBox(height: 12),
-                                        StatusGrid(uiState: uiState, clockMode: settings.clockMode),
-                                      ],
-                                      const SizedBox(height: 12),
-                                      DetailsRow(on: detailsLive, onTap: toggleDetails),
-                                      const SizedBox(height: 8),
-                                      Expanded(child: settings.detailsOpen ? DetailsView(uiState: uiState) : const SizedBox.shrink()),
-                                    ],
-                                  ],
+                                // what the camera can't have: the tiles, the Details row (a field's height) and four 44 pt card rows
+                                final gaps = (_rivian ? 4 : 5) - (statusShown ? 0 : 1); // a Rivian's dots strip is the room above the menu
+                                // what the camera can't have: the tiles, the Details row and four card rows; on a short phone
+                                // (an iPhone SE) 44 pt tiles and 40 pt card rows, which aren't buttons, before the camera crops
+                                double fixedFor(double tile, double row) =>
+                                    (statusShown ? 2 * tile + Rv.s8 : 0) + Rv.touch + 4 * row + 3 * detailsCompactGap;
+                                final short = c.maxHeight - fixedFor(52, Rv.touch) - gaps * Rv.s4 < w / 2;
+                                final tileHeight = short ? Rv.touch : 52.0;
+                                final free = c.maxHeight - fixedFor(tileHeight, short ? 40 : Rv.touch);
+                                // roomy where it fits, tighter on a short phone before the camera crops
+                                final gap = free - gaps * Rv.gap >= w * 9 / 16 ? Rv.gap : (free - gaps * Rv.s8 >= w / 2 ? Rv.s8 : Rv.s4);
+                                // 16:9, cropped as far as 2:1 on a short phone; an iPhone SE with a Rivian's dots crops past it
+                                final cameraHeight =
+                                    videoOnly ? min(c.maxHeight, w / portraitRoadAspect) : (free - gaps * gap).clamp(0.0, w * 9 / 16);
+                                final cameraBox = ClipRRect(
+                                  borderRadius: BorderRadius.circular(Rv.rCard * Rv.scale(context)),
+                                  child: SizedBox(height: cameraHeight, child: road),
                                 );
+                                if (videoOnly) {
+                                  return Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [cameraBox]);
+                                }
+                                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                  SizedBox(height: gap),
+                                  cameraBox,
+                                  SizedBox(height: gap),
+                                  // the tiles stay with Details open: its cards go under them
+                                  if (statusShown) ...[
+                                    SizedBox(
+                                      height: 2 * tileHeight + Rv.s8,
+                                      child: Align(
+                                          alignment: Alignment.topCenter,
+                                          child: StatusGrid(uiState: uiState, clockMode: settings.clockMode, tileHeight: tileHeight)),
+                                    ),
+                                    SizedBox(height: gap),
+                                  ],
+                                  DetailsRow(on: detailsLive, onTap: toggleDetails),
+                                  SizedBox(height: gap),
+                                  Expanded(child: settings.detailsOpen ? DetailsView(uiState: uiState) : const SizedBox.shrink()),
+                                  if (!_rivian) SizedBox(height: gap),
+                                ]);
                               }),
                             )
-                          : road,
+                          : barOnPage
+                              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: road), if (bar() case final b?) b])
+                              : road,
+                    ),
                   ),
                   if (_page == ShellPage.gallery && r != null) GalleryView(recorder: r, unit: unit, playback: widget.playback),
                   if (_page == ShellPage.navigate && widget.sendNavDestination != null)
@@ -466,69 +533,100 @@ class _AppShellState extends State<AppShell> {
               // Details switch is first on the left, on the Road screen only: its one place, on
               // every screen size. A phone shows the bar under Road and Navigate only (Settings
               // and Gallery want the room)
-              if (statusShown && !upright && (!phone || _page == null || _page == ShellPage.navigate))
-                StatusBar(
-                  uiState: uiState,
-                  clockMode: settings.clockMode,
-                  unit: unit,
-                  onDetails: _page == null ? toggleDetails : null,
-                  detailsOn: detailsLive,
-                  phone: phone,
-                )
-              // the status bar hidden: Details keeps its place on the Road screen
-              else if (!upright && _page == null && !videoOnly)
-                Container(
-                  color: shellBarColor,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  alignment: Alignment.centerLeft,
-                  child: DetailsButton(on: detailsLive, onTap: toggleDetails, unit: unit, phone: phone),
-                ),
+              if (!barOnPage) if (bar() case final b?) b,
             ],
           ),
         );
+        final bottom = MediaQuery.paddingOf(context).bottom;
+        final scrolls = _page == ShellPage.settings || _page == ShellPage.gallery;
         return MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
           child: videoOnly
               ? main
               : upright
-                  ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_header(unit), Expanded(child: main), menu])
-                  // a phone sideways: a little room above the camera and pages, off the screen's top edge
-                  : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      _header(),
+                      // the menu row takes the home bar: the pages see no bottom inset
+                      Expanded(child: MediaQuery.removePadding(context: context, removeBottom: true, child: main)),
                       menu,
-                      Expanded(child: phone ? Padding(padding: EdgeInsets.only(top: 8, right: rightGap), child: main) : main),
-                    ]),
+                    ])
+                  // a phone sideways: half the upright room at the top, off the screen's edge
+                  : Padding(
+                      padding: EdgeInsets.only(top: phone ? phoneTopRoom / 2 : 0), // web/index.html's #edgeTop sideways
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        menu,
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(right: phone ? rightGap : 0, bottom: scrolls ? 0 : bottom),
+                            child: MediaQuery.removePadding(context: context, removeBottom: !scrolls, child: main),
+                          ),
+                        ),
+                      ]),
+                    ),
         );
       })),
-    );
+    ));
   }
 
-  /// upright, across the top: the logo and name, and whether the comma is connected
-  Widget _header(double unit) {
+  /// the Road screen: on a Rivian, swiped between the driving view and the TRUCK page (Rivian's data about the vehicle),
+  /// dots under them saying which, as on the Rivian's own screen. Both are kept, so the video never restarts. [single]
+  /// (another car, the camera alone): the driving view only
+  Widget _roadPages(
+      {required bool upright, required bool phone, required bool single, required Widget drive, double Function(double width)? barHeight}) {
+    if (single) return drive;
+    final truck = ThrottledByVersion(
+      state: uiState,
+      builder: (_) => upright
+          ? Padding(padding: const EdgeInsets.symmetric(horizontal: Rv.edge), child: TruckView(uiState: uiState, phone: true))
+          : LayoutBuilder(
+              builder: (context, c) => TruckView(uiState: uiState, phone: phone, reserve: barHeight?.call(c.maxWidth) ?? 0),
+            ),
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(
+        child: PageView(
+          key: const ValueKey('roadPages'),
+          controller: _pager,
+          onPageChanged: (i) => setState(() => detailsTruckPage.value = i == 1),
+          children: [KeepPage(child: drive), KeepPage(child: truck)],
+        ),
+      ),
+      PageDots(
+        count: 2,
+        current: detailsTruckPage.value ? 1 : 0,
+        labels: const ['Driving view', 'Vehicle'],
+        onTap: (i) => _pager.animateToPage(i, duration: const Duration(milliseconds: 300), curve: Rv.curve),
+      ),
+    ]);
+  }
+
+  /// upright, across the top: the logo and name, and whether the comma is connected (a pill)
+  Widget _header() {
     final connected = uiState.isConnected;
-    final color = connected ? const Color(0xFF3ADB6D) : const Color(0xFFFFB020);
+    final color = connected ? Rv.accent : Rv.orange;
     return Container(
       key: const ValueKey('phoneHeader'),
       color: shellBarColor,
-      // the screen's 16 pt margin, so the logo lines up with the camera and the cards
-      // in iOS points: a 32 pt logo, a 20 pt name, a 13 pt pill; 48 pt tall
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      // on the screen's edge, so the logo lines up with the camera and the cards; phoneTopRoom over it
+      padding: const EdgeInsets.fromLTRB(Rv.edge, phoneTopRoom, Rv.edge, Rv.s8),
       child: Row(children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(Rv.s8),
           child: Image.asset('assets/icons/riview_logo.png',
-              key: const ValueKey('headerLogo'), width: 32, height: 32, filterQuality: FilterQuality.medium),
+              key: const ValueKey('headerLogo'), width: Rv.chip, height: Rv.chip, filterQuality: FilterQuality.medium),
         ),
-        const SizedBox(width: 10),
-        const Text('RiView', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold, height: 1.0)),
+        const SizedBox(width: Rv.s12),
+        const Text('RiView', style: Rv.title),
         const Spacer(),
         Container(
           key: const ValueKey('connectionPill'),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
+          height: Rv.chip,
+          padding: const EdgeInsets.symmetric(horizontal: Rv.s12),
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(Rv.rPill)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-            const SizedBox(width: 6),
-            Text(connected ? 'Connected' : 'Connecting…', style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600, height: 1.0)),
+            Container(width: Rv.s8, height: Rv.s8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+            const SizedBox(width: Rv.s8),
+            Text(connected ? 'Connected' : 'Connecting…', style: Rv.chipText.copyWith(color: color)),
           ]),
         ),
       ]),

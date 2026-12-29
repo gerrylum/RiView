@@ -2,24 +2,16 @@
 // Record, Settings and Gallery, with Exit at the bottom (Details is a switch on the Road screen). On a phone held upright it is a
 // row along the bottom instead, without the logo or Exit
 //
-// sizes are in the redesign mockup's pixels (a 1920x1000 screen), scaled by `unit`
+// the column's width and logo are in the redesign mockup's pixels (`unit`); the entries are Rv tokens times
+// Rv.scale. Upright it is Rivian's floating pill tab bar; the current page has a short green bar under its icon
 
 import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 
 /// width of the column in mockup pixels
 const menuRailWidth = 150.0;
-
-const _railColor = Color(0xFF0E0F10);
-const _itemColor = Color(0xFFE6E6E6);
-const _activeBackground = Color(0x1AFFFFFF);
-const _recordColor = Color(0xFFFF4D4D);
-const _exitColor = Color(0xFFA6A6A6);
-
-const _noteColor = Color(0xFF9A9A9A);
-const _savedColor = Color(0xFF3ADB6D);
-const _pausedColor = Color(0xFFFFB020);
 
 /// what Record shows under its name
 sealed class RecordBadge {
@@ -142,16 +134,16 @@ class MenuRail extends StatelessWidget {
   /// a row along the bottom (a phone held upright) rather than a column
   final bool horizontal;
 
-  /// room left under the row for the phone's home bar; the row's colour fills it
+  /// room left under the row for the phone's home bar
   final double bottomInset;
 
   /// the column's width in mockup pixels
   final double width;
 
-  /// the room under each entry in the column, in points; null: 4 mockup pixels
+  /// no longer used: the entries are spaced by Rv tokens
   final double? itemGap;
 
-  /// a phone, either way up: iOS tab bar type (11 pt labels, notes at least 11 pt) rather than the mockup's
+  /// no longer used: sizes come from Rv tokens times Rv.scale
   final bool phone;
 
   const MenuRail({
@@ -169,9 +161,6 @@ class MenuRail extends StatelessWidget {
     this.phone = false,
   });
 
-  /// a text size: the mockup's scaled, or on a phone at least 11 pt (the mockup's 17 px note is 11)
-  double _text(double size) => phone ? max(11, size * 11 / 17) : size * unit;
-
   List<MenuItem> get _pages => [
         MenuItem.road,
         MenuItem.navigate,
@@ -182,23 +171,32 @@ class MenuRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final k = Rv.scale(context);
     if (horizontal) {
+      // docked along the bottom, an iOS tab bar: the app's colour under a hairline, down to the screen's edge, the tabs
+      // above the home bar (web/index.html's bottom band is this colour, so the two read as one)
       return Container(
         key: const ValueKey('menuRail'),
-        color: _railColor,
-        padding: EdgeInsets.fromLTRB(6 * unit, 8 * unit, 6 * unit, 8 * unit + bottomInset),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          // the tabs share the width: as big a target as the row allows
-          children: [for (final item in _pages) Expanded(child: _item(item))],
+        decoration: const BoxDecoration(color: Rv.bg, border: Border(top: BorderSide(color: Rv.line))),
+        padding: EdgeInsets.fromLTRB(Rv.s8 * k, 0, Rv.s8 * k, bottomInset),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: Rv.tabBar * k),
+          // the tabs share the width and the full height: as big a target as the bar allows
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final item in _pages) Expanded(child: _item(item, k))],
+            ),
+          ),
         ),
       );
     }
+    final railWidth = width * unit;
     return Container(
       key: const ValueKey('menuRail'),
-      width: width * unit,
-      color: _railColor,
-      padding: EdgeInsets.fromLTRB(0, 14 * unit, 0, 20 * unit),
+      width: railWidth,
+      color: Rv.bg,
+      padding: EdgeInsets.fromLTRB(0, 14 * unit, 0, Rv.s12 * k),
       child: Column(
         children: [
           ClipRRect(
@@ -211,112 +209,128 @@ class MenuRail extends StatelessWidget {
               filterQuality: FilterQuality.medium,
             ),
           ),
-          SizedBox(height: 10 * unit),
-          // a short screen scrolls the entries rather than overflowing
+          SizedBox(height: Rv.s8 * k),
+          // a short screen draws the entries a little smaller rather than scrolling them
           Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                children: [for (final item in _pages) _item(item)],
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  children: [for (final item in _pages) SizedBox(width: railWidth - Rv.s8 * k, child: _item(item, k))],
+                ),
               ),
             ),
           ),
-          if (showExit) _item(MenuItem.exit),
+          if (showExit) SizedBox(width: railWidth - Rv.s8 * k, child: _item(MenuItem.exit, k)),
         ],
       ),
     );
   }
 
-  Widget _item(MenuItem item) {
+  Widget _item(MenuItem item, double k) {
     final badge = item == MenuItem.record ? record : null;
-    final color = badge is RecordingBadge ? _recordColor : (item == MenuItem.exit ? _exitColor : _itemColor);
     final on = item == active || (item == MenuItem.road && roadView);
-    return Padding(
-      padding: horizontal ? EdgeInsets.symmetric(horizontal: 3 * unit) : EdgeInsets.only(bottom: itemGap ?? 4 * unit),
-      child: Material(
-        color: on ? _activeBackground : Colors.transparent,
-        borderRadius: BorderRadius.circular(22 * unit),
-        child: InkWell(
-          key: ValueKey('menu_${item.name}'),
-          borderRadius: BorderRadius.circular(22 * unit),
-          onTap: () => onSelect(item),
-          child: Container(
-            width: horizontal ? null : (width - 24) * unit,
-            // never smaller than a finger: 44 points
-            constraints: const BoxConstraints(minHeight: 44),
-            alignment: Alignment.center,
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 9 * unit),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (item == MenuItem.road)
-                    RoadIcon(color: color, size: 46 * unit)
-                  else
-                    Icon(menuItemIcon(item), color: color, size: 46 * unit),
-                  SizedBox(height: 6 * unit),
-                  // a narrow tab shrinks a long name rather than cutting it
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      menuItemLabel(item),
-                      style: TextStyle(color: color, fontSize: phone ? 11 : 20 * unit, fontWeight: FontWeight.w600, height: 1.0),
-                    ),
-                  ),
-                  if (badge != null) ...[
-                    SizedBox(height: 4 * unit),
-                    _badge(badge),
-                  ],
-                ],
+    final color = badge is RecordingBadge
+        ? Rv.red
+        : on
+            ? Rv.text
+            : (item == MenuItem.exit ? Rv.text3 : Rv.text2);
+    return InkWell(
+      key: ValueKey('menu_${item.name}'),
+      customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rControl * k)),
+      onTap: () => onSelect(item),
+      child: ConstrainedBox(
+        // never smaller than a finger
+        constraints: BoxConstraints(minHeight: Rv.touch * k),
+        child: Padding(
+          // tight, so the tab bar stays near Rv.tabBar and a short sideways phone needn't shrink the column; the bar's
+          // icons keep s8 off its top edge
+          padding: EdgeInsets.fromLTRB(0, (horizontal ? Rv.s8 : Rv.s4) * k, 0, Rv.s4 * k),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (item == MenuItem.road)
+                RoadIcon(color: color, size: Rv.icon * k)
+              else
+                Icon(menuItemIcon(item), color: color, size: Rv.icon * k),
+              SizedBox(height: Rv.s4 * k),
+              // the current page: a short green bar under its icon; its room is kept when off, so nothing moves
+              AnimatedContainer(
+                duration: Rv.fast,
+                curve: Rv.curve,
+                width: Rv.s16 * k,
+                height: 3 * k,
+                decoration: BoxDecoration(color: on ? Rv.accent : Colors.transparent, borderRadius: BorderRadius.circular(Rv.rPill)),
               ),
-            ),
+              SizedBox(height: Rv.s4 * k),
+              // a narrow tab shrinks a long name rather than cutting it
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  menuItemLabel(item),
+                  style: TextStyle(color: color, fontSize: 11 * k, fontWeight: on ? FontWeight.w700 : FontWeight.w600, height: 1.0),
+                ),
+              ),
+              if (badge != null) ...[
+                SizedBox(height: Rv.s4 * k),
+                _badge(badge, k),
+              ],
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _badge(RecordBadge badge) {
-    TextStyle style(Color c, double size, FontWeight w) =>
-        TextStyle(color: c, fontSize: _text(size), fontWeight: w, height: 1.0, fontFeatures: const [FontFeature.tabularFigures()]);
+  Widget _badge(RecordBadge badge, double k) {
+    TextStyle style(Color c, FontWeight w) =>
+        TextStyle(color: c, fontSize: 11 * k, fontWeight: w, height: 1.0, fontFeatures: const [FontFeature.tabularFigures()]);
+    final gap = SizedBox(width: Rv.s4 * k, height: Rv.s2 * k);
     final lines = switch (badge) {
       BufferBadge(:final length) => <Widget>[
           Row(mainAxisSize: MainAxisSize.min, children: [
             Container(
-              width: 9 * unit,
-              height: 9 * unit,
-              decoration: const BoxDecoration(color: _noteColor, shape: BoxShape.circle),
+              width: 6 * k,
+              height: 6 * k,
+              decoration: const BoxDecoration(color: Rv.text3, shape: BoxShape.circle),
             ),
-            SizedBox(width: 5 * unit),
-            Text('last ${formatRecordingTime(length)}', style: style(_noteColor, 17, FontWeight.bold)),
+            gap,
+            Text('last ${formatRecordingTime(length)}', style: style(Rv.text3, FontWeight.w600)),
           ]),
         ],
       RecordingBadge(:final length, :final cap, :final paused) => <Widget>[
-          Text(formatRecordingTime(length), key: const ValueKey('recordTime'), style: style(_recordColor, 21, FontWeight.w800)),
-          SizedBox(height: 3 * unit),
+          Text(formatRecordingTime(length), key: const ValueKey('recordTime'), style: style(Rv.red, FontWeight.w800)),
+          gap,
           if (paused)
             Row(key: const ValueKey('recordPaused'), mainAxisSize: MainAxisSize.min, children: [
               // the pause sign, drawn: two bars
-              for (final gap in [3.0, 0.0]) ...[
+              for (final bar in [0, 1]) ...[
                 Container(
-                  width: 4 * unit,
-                  height: 13 * unit,
-                  decoration: BoxDecoration(color: _pausedColor, borderRadius: BorderRadius.circular(1 * unit)),
+                  width: 2.5 * k,
+                  height: 9 * k,
+                  decoration: BoxDecoration(color: Rv.orange, borderRadius: BorderRadius.circular(1 * k)),
                 ),
-                SizedBox(width: gap * unit),
+                SizedBox(width: (bar == 0 ? 2 : Rv.s4) * k),
               ],
-              SizedBox(width: 5 * unit),
-              Text('paused', style: style(_pausedColor, 15, FontWeight.w700)),
+              Text('paused', style: style(Rv.orange, FontWeight.w700)),
             ])
           else
-            Text('of ${formatRecordingTime(cap)}', style: style(_noteColor, 15, FontWeight.w600)),
+            Text('of ${formatRecordingTime(cap)}', style: style(Rv.text3, FontWeight.w600)),
         ],
       SavedBadge(:final length) => <Widget>[
-          Text('✓ Saved', key: const ValueKey('recordSaved'), style: style(_savedColor, 18, FontWeight.w800)),
-          SizedBox(height: 3 * unit),
-          Text('${formatRecordingTime(length)} clip', style: style(_noteColor, 15, FontWeight.w600)),
+          Text('✓ Saved', key: const ValueKey('recordSaved'), style: style(Rv.accent, FontWeight.w800)),
+          gap,
+          Text('${formatRecordingTime(length)} clip', style: style(Rv.text3, FontWeight.w600)),
         ],
     };
-    return FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: lines));
+    // the tab bar has room for one line: the lines side by side; the column stacks them
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: horizontal
+          ? Row(mainAxisSize: MainAxisSize.min, children: lines)
+          : Column(mainAxisSize: MainAxisSize.min, children: lines),
+    );
   }
 }
 

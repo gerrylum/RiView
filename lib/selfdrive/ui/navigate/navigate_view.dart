@@ -1,7 +1,13 @@
 // Navigate: search for a place (Mapbox), send it to the comma, which plans the route (navd).
-// It fills the camera area like the Gallery; the menu and status bar stay.
+// It fills the camera area like the Gallery; the menu and status bar stay. After Rivian's own app: the map full-bleed
+// behind everything, the controls on cards over it.
 //
-//   search panel (left) over the map: field, Home / Work / recent chips, results with distance
+//   every layout, searching: the map, and floating at its top the search pill, Home / Work / saved places as chips
+//           under it, then the recent places or the results as list cards (a circle icon, a bold title, a grey line)
+//           in their own card under those
+//   upright phone: on the page's 16 pt margins, the map a rounded card; picked or routing, the route's card under it
+//   sideways, tablet, head unit: the route's card floats on the left over the map (a sideways phone puts a
+//           route's Rivian trip in a second column, so it fits the short page)
 //   picked: the destination goes to the comma at once (Gerry 2026-11-05: send on pick); the card
 //           shows navd's arrival time, time and distance with Start (back to driving) and Cancel
 //   already routing: the current route's card with End route
@@ -13,7 +19,7 @@
 //   no Mapbox token: a card saying how to get one, in place of the search (the driver's own token,
 //           Settings > Navigation; the builds carry none)
 //
-// Sizes are in the redesign mockup's pixels (1920x1000), scaled by `unit`
+// Sizes are Rv's tokens, times Rv.scale(context) on a bigger screen
 
 import 'dart:async';
 import 'dart:math' show max, min;
@@ -22,6 +28,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/selfdrive/ui/navigate/nav_map.dart';
 import 'package:opview/selfdrive/ui/shell/app_shell.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/nav/mapbox.dart';
@@ -40,11 +47,6 @@ typedef SharedPlaceResolver = Future<SharedResolution> Function(String text);
 
 /// how long the card waits for navd before saying why there may be no route
 const navPlanningPatience = Duration(seconds: 20);
-
-const _panel = Color(0xF2121314);
-const _row = Color(0xFF1C1D1F);
-const _blue = Color(0xFF3D8BFF);
-const _grey = Color(0xFF8C8C8C);
 
 class NavigateView extends StatefulWidget {
   final UIState uiState;
@@ -130,15 +132,13 @@ class _NavigateViewState extends State<NavigateView> {
   UIState get st => widget.uiState;
   double get u => widget.unit;
 
-  /// a phone held upright: the search above the map, a route's card below it (set in build)
+  /// taller than wide: the map above, the search or the route's card in a sheet under it (set in build)
   bool _upright = false;
-  // a phone held sideways
-  bool get _land => !_upright && isPhoneScreen(MediaQuery.sizeOf(context));
   bool get _phone => isPhoneScreen(MediaQuery.sizeOf(context));
 
-  /// a size: the mockup's scaled by `unit` on a head unit, fixed iOS points on a phone (type scale:
-  /// 22 title, 17 card title / primary button, 15 body, 13 caption, 12 caps label)
-  double _s(double mockup, double phone) => _phone ? phone : mockup * u;
+  /// Rv.scale for this screen, and the page's height (set in build)
+  double k = 1;
+  double _areaH = 0;
 
   /// the upright map keeps its place (and its view) between searching and a route
   final _uprightMap = GlobalKey();
@@ -365,138 +365,185 @@ class _NavigateViewState extends State<NavigateView> {
     return Place(name: 'Current destination', address: '${d.$1.toStringAsFixed(5)}, ${d.$2.toStringAsFixed(5)}', lat: d.$1, lon: d.$2);
   }
 
+  // -- layout --
+
+  /// the floating card's width, and its two columns' on a sideways phone
+  static const _cardW = 360.0, _colA = 250.0, _colB = 280.0;
+
+  /// a list card's height (results, recent places)
+  static const _rowH = 64.0;
+
   @override
   Widget build(BuildContext context) {
+    k = Rv.scale(context);
     final current = st.navDestination;
     final picked = _picked;
     final sharing = picked == null && (_opening || _shareError != null);
-    // built once the layout is known (upright or not: the chips depend on it)
+    final showRoute = picked != null || (current != null && !_newSearch);
+    final noKey = !_canSearch && picked == null && !sharing && (current == null || _newSearch);
+    // the keyboard is up over the search: go wide, in the space above it
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final searching = !showRoute && !sharing && _canSearch;
+    final typing = searching && keyboard > 0;
+    // built once the layout is known (upright or not: the cards depend on it)
     Widget panelNow() {
       if (picked != null) return _routeCard(picked, justPicked: true);
       if (sharing) return _shareCard();
       if (current != null && !_newSearch) return _routeCard(_currentPlace(current), justPicked: false);
-      return _searchPanel();
+      return _noKeyCard();
     }
-    final showRoute = picked != null || (current != null && !_newSearch);
-    // the keyboard is up over the search: go wide, in the space above it
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final typing = !showRoute && !sharing && _canSearch && keyboard > 0;
-    final searching = !showRoute && !sharing && _canSearch;
+
+    NavMap map({Key? key}) => NavMap(
+          key: key,
+          uiState: st,
+          unit: u,
+          destination: picked == null ? null : (picked.lat, picked.lon),
+          overview: showRoute && picked != null,
+          mapKey: widget.tiles ? _key : null,
+          light: widget.settings.mapStyle == MapStyle.streets,
+          onToggleStyle: _toggleMapStyle,
+        );
+
     return LayoutBuilder(builder: (context, c) {
       // Navigate starts at the top of the screen, so this much of it shows above the keyboard
       final above = (MediaQuery.sizeOf(context).height - keyboard).clamp(0.0, c.maxHeight).toDouble();
-      _upright = c.maxHeight > c.maxWidth;
-      final panel = panelNow();
+      final upright = c.maxHeight > c.maxWidth;
+      // turned with the field focused but no keyboard (focused on open): let it go, or iOS Safari scrolls the whole
+      // page after the hidden input it keeps for the field, and the app is left off the screen
+      if (upright != _upright && keyboard == 0 && _focus.hasFocus) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _focus.unfocus());
+      }
+      _upright = upright;
+      _areaH = c.maxHeight;
+      final edge = Rv.edge * k;
       if (_upright && !typing) {
-        // like the Road screen: one 16 pt margin, rounded corners, and the map as big as it can be.
-        // The search sits above it, its results dropping over the map's top; a route's card below
-        final map = ClipRRect(
-          borderRadius: BorderRadius.circular(20),
-          child: NavMap(
-            key: _uprightMap,
-            uiState: st,
-            unit: u,
-            destination: picked == null ? null : (picked.lat, picked.lon),
-            overview: showRoute && picked != null,
-            mapKey: widget.tiles ? _key : null,
-            light: widget.settings.mapStyle == MapStyle.streets,
-            onToggleStyle: _toggleMapStyle,
-          ),
-        );
-        final noKey = !_canSearch && picked == null && !sharing && (current == null || _newSearch);
-        final resultsShown = _results.isNotEmpty || _searching || _searchError != null || _matchesFor != null;
+        // nothing to show without a token: the whole page asks for one
+        if (noKey) {
+          return Padding(
+            key: const ValueKey('navigateView'),
+            padding: const EdgeInsets.fromLTRB(Rv.edge, Rv.s8, Rv.edge, Rv.edge),
+            child: _noKeyCard(full: true),
+          );
+        }
+        // on the page's 16 pt margins like every other page: the map a rounded card. Searching, it fills the page
+        // with the search floating at its top (_floatingSearch); picked or routing, the route's card is under it
+        final mapCard = ClipRRect(borderRadius: BorderRadius.circular(Rv.rCard), child: map(key: _uprightMap));
         return Padding(
           key: const ValueKey('navigateView'),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-          child: noKey
-              // nothing to show without a token: the whole page asks for one
-              ? _noKeyCard(full: true)
-              : searching
-                  ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      _searchTop(),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, area) => Stack(fit: StackFit.expand, children: [
-                            map,
-                            if (resultsShown)
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                top: 0,
-                                child: ConstrainedBox(constraints: BoxConstraints(maxHeight: area.maxHeight * 0.7), child: _resultsDrop()),
-                              ),
-                          ]),
-                        ),
-                      ),
-                    ])
-                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Expanded(child: map),
-                      const SizedBox(height: 12),
-                      panel,
-                    ]),
+          padding: const EdgeInsets.fromLTRB(Rv.edge, Rv.s8, Rv.edge, Rv.gap),
+          child: searching
+              ? Stack(children: [
+                  Positioned.fill(child: mapCard),
+                  // clear of the map's buttons (four circles) down the bottom right
+                  Positioned(left: Rv.s12, top: Rv.s12, right: Rv.s12, bottom: 4 * Rv.circle + Rv.s40 + Rv.s32, child: _floatingSearch()),
+                ])
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(child: mapCard),
+                  const SizedBox(height: Rv.gap),
+                  // as tall as it needs; on a short phone (an iPhone SE) it shrinks whole, leaving the map 96 pt
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: max(0.0, c.maxHeight - Rv.s8 - 2 * Rv.gap - 96)),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.topCenter,
+                      child: SizedBox(width: c.maxWidth - 2 * Rv.edge, child: panelNow()),
+                    ),
+                  ),
+                ]),
         );
       }
+      final phoneNoKey = _phone && noKey;
+      final avail = Size(c.maxWidth - 2 * edge, c.maxHeight - 2 * edge);
+      // a route on a sideways phone: its Rivian trip in a second column, so the card fits the short page
+      final twoColumns = _twoColumns(showRoute);
+      final w = min((twoColumns ? _colA + _colB + Rv.cardPad * 3 : _cardW) * k, avail.width * (twoColumns ? 0.85 : 0.6));
       return Container(
         key: const ValueKey('navigateView'),
-        color: Colors.black,
+        color: Rv.bg,
         child: Stack(fit: StackFit.expand, children: [
-          NavMap(
-            uiState: st,
-            unit: u,
-            destination: picked == null ? null : (picked.lat, picked.lon),
-            overview: showRoute && picked != null,
-            mapKey: widget.tiles ? _key : null,
-            light: widget.settings.mapStyle == MapStyle.streets,
-            onToggleStyle: _toggleMapStyle,
-          ),
+          map(),
           if (typing) ...[
-            const ColoredBox(color: Color(0xB8000000)),
-            Positioned(left: _s(24, 16), top: _s(22, 16), right: _s(24, 16), height: (above - 34 * u).clamp(0.0, above).toDouble(), child: _wideSearch()),
-          ] else
-            if (_phone && !_canSearch && picked == null && !sharing && (current == null || _newSearch))
-              // nothing to show without a token: on a phone the notice covers the whole map, as it does upright
-              Positioned.fill(child: _noKeyCard(full: true))
-            else
-              Positioned(left: _land ? 16 : 20 * u, top: _land ? 16 : 20 * u, bottom: showRoute || sharing || !_canSearch ? null : (_land ? 16 : 20 * u), width: 680 * u, child: panel),
+            const ColoredBox(color: Color(0xD90E0F10)),
+            Positioned(left: edge, top: edge, right: edge, height: (above - 2 * edge).clamp(0.0, above).toDouble(), child: _wideSearch()),
+          ] else if (phoneNoKey)
+            // nothing to show without a token: on a phone the notice covers the whole map, as it does upright
+            Positioned.fill(child: _noKeyCard(full: true))
+          else if (searching)
+            // as upright: the search pill, the places under it, the list in its own card under those
+            Positioned(left: edge, top: edge, bottom: edge, width: w, child: _floatingSearch())
+          else
+            // as tall as it needs; a short screen shrinks it whole rather than cut it off
+            Positioned(
+              left: edge,
+              top: edge,
+              bottom: edge,
+              width: w,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(width: w, child: panelNow()),
+                ),
+              ),
+            ),
         ]),
       );
     });
+  }
+
+  /// a route on a sideways phone, with a Rivian trip or its hint to show beside it
+  bool _twoColumns(bool showRoute) =>
+      showRoute && !_upright && _phone && (st.rivian?.trip != null || st.brand == 'rivian');
+
+  /// k times [s]'s size
+  TextStyle _t(TextStyle s, {Color? color, FontWeight? weight}) =>
+      s.copyWith(fontSize: s.fontSize! * k, color: color, fontWeight: weight);
+
+  /// a caption: a stop's detail, a footnote (Rv has no 13 pt style)
+  static const _caption = TextStyle(color: Rv.text2, fontSize: 13, height: 1.3);
+
+  /// the page's surface: upright a sheet with round top corners, else a card floating over the map
+  Widget _surface(String key, Widget child) {
+    if (_upright) {
+      return Container(key: ValueKey(key), padding: const EdgeInsets.all(Rv.cardPad), decoration: Rv.cardBox(1, Rv.around(Rv.cardPad)), child: child);
+    }
+    return Container(
+      key: ValueKey(key),
+      padding: EdgeInsets.all(Rv.cardPad * k),
+      decoration: Rv.cardBox(k, Rv.around(Rv.cardPad)).copyWith(boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8))]),
+      child: child,
+    );
   }
 
   // -- a share from Google Maps --
 
   Widget _shareCard() {
     final error = _shareError;
-    return Container(
-      key: const ValueKey('navShareCard'),
-      padding: _phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u),
-      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(_phone ? 20 : 24 * u)),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Icon(Icons.share_location, color: Colors.white70, size: _s(34, 24)),
-          SizedBox(width: _s(14, 12)),
-          Expanded(
-            child: Text(error == null ? 'Opening the place from Google Maps…' : 'Could not open that place',
-                style: TextStyle(color: Colors.white, fontSize: _s(28, 17), fontWeight: _phone ? FontWeight.w600 : FontWeight.bold)),
-          ),
-          if (error == null) SizedBox(width: 30 * u, height: 30 * u, child: const CircularProgressIndicator(strokeWidth: 3)),
-        ]),
+    return _surface(
+      'navShareCard',
+      Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _listHead(
+          Icons.share_location,
+          error == null ? 'Opening the place from Google Maps…' : 'Could not open that place',
+          null,
+          trailing: error == null ? SizedBox.square(dimension: Rv.icon * k, child: const CircularProgressIndicator(strokeWidth: 3, color: Rv.accent)) : null,
+        ),
         if (error != null) ...[
-          SizedBox(height: _s(12, 8)),
-          Text(error, key: const ValueKey('navShareError'), style: TextStyle(color: const Color(0xFFFF6B6B), fontSize: _s(22, 15), height: 1.3)),
+          SizedBox(height: Rv.s12 * k),
+          Text(error, key: const ValueKey('navShareError'), style: _t(Rv.body, color: Rv.red)),
           if (_sharedText != null) ...[
-            SizedBox(height: _s(12, 8)),
-            Text('Google Maps shared:', style: TextStyle(color: _grey, fontSize: _s(18, 13))),
-            SizedBox(height: 4 * u),
+            SizedBox(height: Rv.s12 * k),
+            Text('GOOGLE MAPS SHARED', style: _t(Rv.label)),
+            SizedBox(height: Rv.s4 * k),
             Text(_sharedText!,
                 key: const ValueKey('navShareText'),
                 maxLines: 4,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(18, 13), fontFamily: 'monospace')),
+                style: _t(_caption).copyWith(fontFamily: 'monospace')),
           ],
-          SizedBox(height: _s(18, 16)),
-          _bigButton('OK', () => setState(() {
+          SizedBox(height: Rv.s16 * k),
+          _pill('OK', () => setState(() {
                 _shareError = null;
                 _newSearch = false;
               }), key: 'navShareOk'),
@@ -509,247 +556,255 @@ class _NavigateViewState extends State<NavigateView> {
 
   /// [full]: the whole page on a phone, the explanation centred and the button at the bottom, in reach of a thumb
   Widget _noKeyCard({bool full = false}) {
+    final key = Container(
+      width: Rv.circle * k,
+      height: Rv.circle * k,
+      decoration: const BoxDecoration(color: Rv.circleFill, shape: BoxShape.circle),
+      child: Icon(Icons.vpn_key_outlined, color: Rv.orange, size: Rv.icon * k),
+    );
     final head = [
-      Icon(Icons.vpn_key_outlined, color: const Color(0xFFFFB020), size: _s(44, 32)),
-      SizedBox(height: _s(14, 12)),
-      Text('Navigation needs a Mapbox token', style: TextStyle(color: Colors.white, fontSize: _s(32, 22), fontWeight: FontWeight.bold)),
-      SizedBox(height: _s(12, 8)),
-      Text('The map and place search come from Mapbox, with your own free token.',
-          style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(22, 15), height: 1.3)),
+      key,
+      SizedBox(height: Rv.s12 * k),
+      Text('Navigation needs a Mapbox token', style: _t(Rv.title)),
+      SizedBox(height: Rv.s8 * k),
+      Text('The map and place search come from Mapbox, with your own free token.', style: _t(Rv.subtitle)),
     ];
     // [gap]: tighter on a phone held sideways, so the notice fits the shorter page
-    List<Widget> steps([double gap = 8]) => [
-      for (final step in const [
-        '1.  Sign up free at mapbox.com',
-        '2.  Account › Tokens: copy the Default public token (pk.…)',
-        '3.  Settings › Navigation › Mapbox token: paste it',
-      ])
-        Padding(padding: EdgeInsets.only(bottom: _s(8, gap)), child: Text(step, style: TextStyle(color: Colors.white, fontSize: _s(23, 15)))),
-      SizedBox(height: _s(6, gap / 2)),
-      Text('Use a public token (pk.), never a secret one (sk.). '
-          'Routes the comma already has still show their turns while driving.',
-          style: TextStyle(color: _grey, fontSize: _s(19, 13), height: 1.3)),
-    ];
-    final button = widget.onAddKey == null ? null : _bigButton('Add token in Settings', widget.onAddKey!, primary: true, key: 'navAddKey');
+    List<Widget> steps([double gap = Rv.s8]) => [
+          for (final step in const [
+            '1.  Sign up free at mapbox.com',
+            '2.  Account › Tokens: copy the Default public token (pk.…)',
+            '3.  Settings › Navigation › Mapbox token: paste it',
+          ])
+            Padding(padding: EdgeInsets.only(bottom: gap * k), child: Text(step, style: _t(Rv.body))),
+          SizedBox(height: gap / 2 * k),
+          Text('Use a public token (pk.), never a secret one (sk.). '
+              'Routes the comma already has still show their turns while driving.',
+              style: _t(_caption, color: Rv.text3)),
+        ];
+    final button = widget.onAddKey == null ? null : _pill('Add token in Settings', widget.onAddKey!, primary: true, key: 'navAddKey');
     Widget card(Widget child, {bool tight = false}) => Container(
           key: const ValueKey('navNoKeyCard'),
-          padding: full ? EdgeInsets.all(tight ? 16 : 24) : (_phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u)),
-          // covering the whole map, it's solid so the map's own notes don't show through
-          decoration: BoxDecoration(color: full ? const Color(0xFF121314) : _panel, borderRadius: BorderRadius.circular(full || _phone ? 20 : 24 * u)),
+          padding: EdgeInsets.all((full && !tight ? Rv.s24 : Rv.cardPad) * k),
+          decoration: Rv.cardBox(k),
           child: child,
         );
     if (!full) {
       return card(Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ...head,
-        SizedBox(height: _s(14, 12)),
+        SizedBox(height: Rv.s16 * k),
         ...steps(),
-        if (button != null) ...[SizedBox(height: _s(20, 16)), button],
+        if (button != null) ...[SizedBox(height: Rv.s16 * k), button],
       ]));
     }
     return LayoutBuilder(builder: (_, c) {
       // sideways the key sits beside the title, not above it, so the notice fits the shorter page
       final side = c.maxWidth > c.maxHeight;
-      return card(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Spacer(),
-        if (side)
-          Row(children: [head[0], const SizedBox(width: 12), Expanded(child: head[2])])
-        else ...head.sublist(0, 3),
-        ...head.sublist(3),
-        SizedBox(height: side ? 8 : 12),
-        ...steps(side ? 4 : 8),
-        const Spacer(),
-        if (button != null) ...[SizedBox(height: side ? 8 : 16), button],
-      ]), tight: side);
+      return card(
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Spacer(),
+          if (side)
+            Row(children: [head[0], SizedBox(width: Rv.s12 * k), Expanded(child: head[2])])
+          else
+            ...head.sublist(0, 3),
+          ...head.sublist(3),
+          SizedBox(height: (side ? Rv.s8 : Rv.s12) * k),
+          ...steps(side ? Rv.s4 : Rv.s8),
+          const Spacer(),
+          if (button != null) ...[SizedBox(height: (side ? Rv.s8 : Rv.s16) * k), button],
+        ]),
+        tight: side,
+      );
     });
   }
 
   // -- search --
 
+  /// Home, Work and the saved places, as chips
   List<(IconData, Place)> get _chipPlaces {
     final s = widget.settings;
     return [
       if (s.navHome != null) (Icons.home_outlined, s.navHome!),
       if (s.navWork != null) (Icons.work_outline, s.navWork!),
       for (final p in s.navSaved) (Icons.bookmark_outline, p),
-      // recent places not already above
-      for (final r in s.navRecents
-          .where((r) => ![s.navHome, s.navWork, ...s.navSaved].any((k) => k != null && k.sameSpot(r)))
-          .take(4))
-        (Icons.history, r),
     ];
   }
 
-  /// the search field; the same one in both layouts (see _focus)
-  Widget _searchField({double size = 30}) {
+  /// recent places not already a chip
+  List<Place> get _recents {
+    final s = widget.settings;
+    return s.navRecents.where((r) => ![s.navHome, s.navWork, ...s.navSaved].any((k) => k != null && k.sameSpot(r))).take(4).toList();
+  }
+
+  /// the search field, a pill; the same one in every layout (see _focus). [floating]: over the map, so it stands
+  /// out from it
+  Widget _searchField({bool floating = false}) {
+    final h = Rv.field * k;
     return KeyedSubtree(
       key: _fieldKey,
-      child: TextField(
-        key: const ValueKey('navSearchField'),
-        controller: _field,
-        focusNode: _focus,
-        autofocus: st.navDestination == null,
-        onChanged: _onQuery,
-        textInputAction: TextInputAction.search,
-        style: TextStyle(color: Colors.white, fontSize: _s(size, 15)),
-        decoration: InputDecoration(
-          hintText: 'Search for a place or address',
-          hintStyle: TextStyle(color: _grey, fontSize: _s(28, 15)),
-          prefixIcon: Icon(Icons.search, color: Colors.white70, size: _s(34, 22)),
-          suffixIcon: _field.text.isEmpty
-              ? null
-              : IconButton(
-                  icon: Icon(Icons.close, color: Colors.white70, size: _s(30, 20)),
-                  onPressed: () {
-                    _field.clear();
-                    _onQuery('');
-                  },
-                ),
-          filled: true,
-          fillColor: _row,
-          contentPadding: EdgeInsets.symmetric(vertical: _s(20, 12)),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16 * u), borderSide: const BorderSide(color: _blue, width: 2)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16 * u), borderSide: const BorderSide(color: _blue, width: 2)),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16 * u), borderSide: const BorderSide(color: _blue, width: 2)),
+      child: Container(
+        height: h,
+        decoration: BoxDecoration(
+          color: floating ? Rv.card : Rv.raised,
+          borderRadius: BorderRadius.circular(Rv.rPill),
+          border: floating ? Border.all(color: Rv.line) : null,
+          boxShadow: floating ? const [BoxShadow(color: Color(0x80000000), blurRadius: 16, offset: Offset(0, 4))] : null,
+        ),
+        alignment: Alignment.center,
+        child: TextField(
+          key: const ValueKey('navSearchField'),
+          controller: _field,
+          focusNode: _focus,
+          autofocus: st.navDestination == null,
+          onChanged: _onQuery,
+          textInputAction: TextInputAction.search,
+          textAlignVertical: TextAlignVertical.center,
+          style: _t(Rv.body),
+          cursorColor: Rv.accent,
+          decoration: InputDecoration(
+            hintText: 'Search for a place or address',
+            hintStyle: _t(Rv.subtitle, color: Rv.text3),
+            prefixIcon: Padding(
+              padding: EdgeInsets.only(left: Rv.s16 * k, right: Rv.s8 * k),
+              child: Icon(Icons.search, color: Rv.text2, size: Rv.icon * k),
+            ),
+            prefixIconConstraints: BoxConstraints(minHeight: h),
+            suffixIcon: _field.text.isEmpty
+                ? null
+                : IconButton(
+                    icon: Icon(Icons.close, color: Rv.text2, size: Rv.iconSmall * k),
+                    constraints: BoxConstraints.tight(Size.square(h)),
+                    onPressed: () {
+                      _field.clear();
+                      _onQuery('');
+                    },
+                  ),
+            filled: false,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            contentPadding: EdgeInsets.zero,
+          ),
         ),
       ),
     );
   }
 
-  /// Home, Work and recent places, one tap each
+  /// Home, Work and the saved places, one tap each; they wrap, never scroll
   Widget _chips(List<(IconData, Place)> chips) {
-    final items = [
-        for (final (icon, p) in chips)
-          Padding(
-            padding: EdgeInsets.only(right: _upright ? 0 : _s(10, 8)),
-            child: Material(
-              color: _row,
-              borderRadius: BorderRadius.circular(22 * u),
-              child: InkWell(
-                key: ValueKey('navChip_${p.name}'),
-                borderRadius: BorderRadius.circular(22 * u),
-                onTap: () => _pick(p),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 44),
-                  padding: EdgeInsets.symmetric(horizontal: _s(18, 12)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(icon, color: Colors.white70, size: _s(24, 18)),
-                    SizedBox(width: _s(8, 8)),
-                    Text(icon == Icons.home_outlined ? 'Home' : (icon == Icons.work_outline ? 'Work' : p.name),
-                        style: TextStyle(color: Colors.white, fontSize: _s(22, 15), fontWeight: FontWeight.w600)),
-                  ]),
-                ),
-              ),
+    return Wrap(spacing: Rv.s8 * k, runSpacing: Rv.s8 * k, children: [
+      for (final (icon, p) in chips)
+        Material(
+          color: Rv.raised,
+          shape: const StadiumBorder(),
+          child: InkWell(
+            key: ValueKey('navChip_${p.name}'),
+            customBorder: const StadiumBorder(),
+            onTap: () => _pick(p),
+            child: Container(
+              height: Rv.touch * k,
+              padding: EdgeInsets.only(left: Rv.s12 * k, right: Rv.s16 * k),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, color: Rv.text2, size: Rv.iconSmall * k),
+                SizedBox(width: Rv.s8 * k),
+                Text(icon == Icons.home_outlined ? 'Home' : (icon == Icons.work_outline ? 'Work' : p.name),
+                    style: _t(Rv.body, weight: FontWeight.w600)),
+              ]),
             ),
           ),
-    ];
-    // a phone: no sideways scrolling, the places wrap
-    if (_upright) return Wrap(spacing: 8, runSpacing: 8, children: items);
-    return SizedBox(height: _s(52, 44), child: ListView(scrollDirection: Axis.horizontal, children: items));
+        ),
+    ]);
   }
 
-  Widget get _resultsLabel {
-    final label = Text('RESULTS', style: TextStyle(color: _grey, fontSize: _s(19, 12), fontWeight: FontWeight.w700, letterSpacing: _s(1, 0.6)));
-    if (_matchesFor == null) return label;
+  /// what the list below the chips shows: the results, or the recent places before a search
+  (String, List<(IconData, Place, String)>) get _listItems {
+    if (_results.isNotEmpty) return ('RESULTS', [for (final p in _results) (Icons.place_outlined, p, 'navResult_${p.name}')]);
+    if (_field.text.trim().isEmpty) return ('RECENT', [for (final p in _recents) (Icons.history, p, 'navChip_${p.name}')]);
+    return ('RESULTS', const []);
+  }
+
+  /// the label over the list, and the note for a share Google gave no location for
+  Widget _listLabel(String label) {
+    final text = Text(label, style: _t(Rv.label));
+    if (_matchesFor == null) return text;
     // a share Google gave no location for: these are only name matches near the truck
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       Text('Google Maps did not say where this is: tap the right one',
-          key: const ValueKey('navShareMatches'),
-          style: TextStyle(color: const Color(0xFFFFB020), fontSize: _s(21, 15), fontWeight: FontWeight.w600)),
-      SizedBox(height: _s(8, 8)),
-      label,
+          key: const ValueKey('navShareMatches'), style: _t(Rv.body, color: Rv.orange, weight: FontWeight.w600)),
+      SizedBox(height: Rv.s8 * k),
+      text,
     ]);
   }
 
-  /// the results: a list in the side panel, a grid [columns] across while typing
-  Widget _resultsBody({int columns = 1, bool shrink = false}) {
+  /// the list: as many list cards as the room holds (nothing scrolls in a card), or why there are none
+  Widget _list() {
+    final (label, items) = _listItems;
+    final Widget body;
     if (_searching && _results.isEmpty) {
-      return Align(alignment: Alignment.topCenter, child: SizedBox(width: 36 * u, height: 36 * u, child: const CircularProgressIndicator(strokeWidth: 3)));
-    }
-    if (_searchError != null) {
-      return Text(_searchError!, key: const ValueKey('navSearchError'), style: TextStyle(color: _grey, fontSize: _s(22, 15)));
-    }
-    if (columns == 1) {
-      return ListView.separated(
-        shrinkWrap: shrink,
-        itemCount: _results.length,
-        separatorBuilder: (_, __) => SizedBox(height: _s(12, 8)),
-        itemBuilder: (_, i) => _result(_results[i]),
-      );
-    }
-    return GridView.builder(
-      key: const ValueKey('navResultsGrid'),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
-        mainAxisSpacing: _s(14, 8),
-        crossAxisSpacing: _s(14, 8),
-        // the card's two lines and padding, with room to spare (fonts measure taller than their size)
-        mainAxisExtent: _s(116, 72),
-      ),
-      itemCount: _results.length,
-      itemBuilder: (_, i) => _result(_results[i], selected: i == 0),
-    );
-  }
-
-  Widget _searchPanel() {
-    if (!_canSearch) return _noKeyCard();
-    final chips = _chipPlaces;
-    return Container(
-      key: const ValueKey('navSearchPanel'),
-      padding: _phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u),
-      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(_phone ? 20 : 24 * u)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Expanded(child: _searchField()),
-          if (st.navDestination != null) ...[
-            SizedBox(width: _s(12, 8)),
-            _button('Back', () => setState(() => _newSearch = false), key: 'navSearchBack'),
+      body = Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox.square(dimension: Rv.icon * k, child: const CircularProgressIndicator(strokeWidth: 3, color: Rv.accent)));
+    } else if (_searchError != null) {
+      body = Text(_searchError!, key: const ValueKey('navSearchError'), style: _t(Rv.subtitle));
+    } else if (items.isEmpty) {
+      body = Text('Search for a place: it goes to the comma, which plans the route', style: _t(Rv.subtitle, color: Rv.text3));
+    } else {
+      body = LayoutBuilder(builder: (context, c) {
+        final rowH = _rowH * k, gap = Rv.s8 * k;
+        final n = ((c.maxHeight + gap) / (rowH + gap)).floor().clamp(0, items.length);
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, (icon, p, key)) in items.take(n).indexed) ...[
+            if (i > 0) SizedBox(height: gap),
+            _place(icon, p, key),
           ],
-        ]),
-        if (chips.isNotEmpty) ...[
-          SizedBox(height: _s(16, 12)),
-          _chips(chips),
-        ],
-        SizedBox(height: _s(18, 16)),
-        _resultsLabel,
-        SizedBox(height: _s(10, 8)),
-        Expanded(child: _resultsBody()),
-        Text('Search works anytime · the comma plans the route while driving', style: TextStyle(color: _grey, fontSize: _s(19, 13))),
-      ]),
+        ]);
+      });
+    }
+    // no room for the label and one card (a short screen with many places): nothing, rather than a label over nothing
+    return LayoutBuilder(
+      builder: (context, c) => c.maxHeight < ((_matchesFor == null ? Rv.s24 : Rv.s24 + Rv.s40 * 2) + _rowH) * k
+          ? const SizedBox.shrink()
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _listLabel(items.isEmpty && !_searching && _searchError == null && _matchesFor == null ? '' : label),
+              SizedBox(height: Rv.s8 * k),
+              Expanded(child: body),
+            ]),
     );
   }
 
-  /// a phone held upright: the field and the places, above the map
-  Widget _searchTop() {
+  /// the search as it floats over the map, every layout: the pill (Back beside it while a route is under way), the
+  /// places as chips under it, then the recent places or the results in their own card, as tall as they need
+  Widget _floatingSearch() {
+    if (!_canSearch) return Align(alignment: Alignment.topLeft, child: _noKeyCard());
     final chips = _chipPlaces;
+    final (_, items) = _listItems;
+    final rows = _searching && _results.isEmpty || _searchError != null ? 1 : items.length;
+    final listH = rows == 0 && _matchesFor == null
+        ? 0.0
+        : (2 * Rv.cardPad + Rv.s8 + ((_matchesFor == null ? Rv.s24 : Rv.s24 + Rv.s40 * 2) + rows * _rowH + max(0, rows - 1) * Rv.s8)) * k;
     return Column(key: const ValueKey('navSearchPanel'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        Expanded(child: _searchField()),
+        Expanded(child: _searchField(floating: true)),
         if (st.navDestination != null) ...[
-          const SizedBox(width: 8),
-          _button('Back', () => setState(() => _newSearch = false), key: 'navSearchBack'),
+          SizedBox(width: Rv.s8 * k),
+          _pill('Back', () => setState(() => _newSearch = false), key: 'navSearchBack', fit: true),
         ],
       ]),
-      if (chips.isNotEmpty) ...[const SizedBox(height: 8), _chips(chips)],
+      if (chips.isNotEmpty) ...[SizedBox(height: Rv.s12 * k), _chips(chips)],
+      if (listH > 0) ...[
+        SizedBox(height: Rv.s12 * k),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: listH),
+            child: Container(
+              padding: EdgeInsets.all(Rv.cardPad * k),
+              decoration: Rv.cardBox(k, Rv.around(Rv.cardPad)).copyWith(boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8))]),
+              child: _list(),
+            ),
+          ),
+        ),
+      ],
     ]);
-  }
-
-  /// a phone held upright: the results, over the top of the map, as tall as they need
-  Widget _resultsDrop() {
-    return Container(
-      key: const ValueKey('navResultsDrop'),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        // solid: the map's labels must not show through the results
-        color: const Color(0xFF16171A),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 24, offset: Offset(0, 8))],
-      ),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _resultsLabel,
-        const SizedBox(height: 8),
-        Flexible(child: _resultsBody(shrink: true)),
-      ]),
-    );
   }
 
   /// while the keyboard is up: the field across the top, the places under it, the results in a
@@ -757,72 +812,95 @@ class _NavigateViewState extends State<NavigateView> {
   Widget _wideSearch() {
     final chips = _chipPlaces;
     return LayoutBuilder(builder: (context, c) {
-      final columns = c.maxWidth >= 1200 * u ? 3 : 2;
+      final columns = c.maxWidth >= 900 ? 3 : 2;
       final shown = _results.length;
       return Column(key: const ValueKey('navSearchWide'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: _searchField(size: 34)),
-          SizedBox(width: _s(14, 8)),
+          Expanded(child: _searchField(floating: true)),
+          SizedBox(width: Rv.s8 * k),
           // puts the keyboard away, and with it the wide layout
-          _bigButtonFit('Cancel', () => _focus.unfocus(), key: 'navKeyboardCancel'),
+          _pill('Cancel', () => _focus.unfocus(), key: 'navKeyboardCancel', fit: true),
           if (st.navDestination != null) ...[
-            SizedBox(width: _s(12, 8)),
-            _bigButtonFit('Back', () {
+            SizedBox(width: Rv.s8 * k),
+            _pill('Back', () {
               _focus.unfocus();
               setState(() => _newSearch = false);
-            }, key: 'navSearchBack'),
+            }, key: 'navSearchBack', fit: true),
           ],
         ]),
-        if (chips.isNotEmpty) ...[
-          SizedBox(height: _s(14, 8)),
-          _chips(chips),
-        ],
-        SizedBox(height: _s(14, 12)),
+        if (chips.isNotEmpty) ...[SizedBox(height: Rv.s12 * k), _chips(chips)],
+        SizedBox(height: Rv.s16 * k),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          _resultsLabel,
+          _listLabel('RESULTS'),
           const Spacer(),
           if (shown > 0)
-            Text('Tap one to see the route and start${shown > columns * 2 ? ' · scroll for more' : ''}',
-                style: TextStyle(color: _grey, fontSize: _s(19, 13))),
+            Text('Tap one to see the route and start${shown > columns * 2 ? ' · scroll for more' : ''}', style: _t(_caption)),
         ]),
-        SizedBox(height: _s(10, 8)),
-        Expanded(child: _resultsBody(columns: columns)),
+        SizedBox(height: Rv.s8 * k),
+        Expanded(
+          child: _searching && _results.isEmpty || _searchError != null
+              ? _list()
+              : GridView.builder(
+                  key: const ValueKey('navResultsGrid'),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: Rv.s8 * k,
+                    crossAxisSpacing: Rv.s8 * k,
+                    mainAxisExtent: _rowH * k,
+                  ),
+                  itemCount: shown,
+                  itemBuilder: (_, i) => _place(Icons.place_outlined, _results[i], 'navResult_${_results[i].name}', selected: i == 0),
+                ),
+        ),
       ]);
     });
   }
 
-  Widget _result(Place p, {bool selected = false}) {
+  /// a list card: a circle icon, the bold name, the grey address, and how far it is from the truck
+  Widget _place(IconData icon, Place p, String key, {bool selected = false}) {
     final dist = st.gpsFix ? formatNavDistance(distanceMetres(st.gpsLat, st.gpsLon, p.lat, p.lon), st.isMetric) : '';
+    final r = BorderRadius.circular(Rv.rControl * k);
     return Material(
-      color: selected ? const Color(0xFF24272B) : _row,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16 * u),
-        side: selected ? BorderSide(color: _blue, width: 2 * u) : BorderSide.none,
-      ),
+      color: Rv.raised,
+      shape: RoundedRectangleBorder(borderRadius: r, side: selected ? BorderSide(color: Rv.accent, width: 2 * k) : BorderSide.none),
       child: InkWell(
-        key: ValueKey('navResult_${p.name}'),
-        borderRadius: BorderRadius.circular(16 * u),
+        key: ValueKey(key),
+        borderRadius: r,
         onTap: () => _pick(p),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: _s(20, 16), vertical: _s(16, 12)),
-          child: Row(children: [
-            Icon(Icons.place_outlined, color: Colors.white70, size: _s(34, 24)),
-            SizedBox(width: _s(18, 12)),
-            Expanded(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: _s(26, 15), fontWeight: _phone ? FontWeight.w600 : FontWeight.bold)),
-                SizedBox(height: _s(4, 2)),
-                Text(p.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(19, 13))),
-              ]),
-            ),
-            if (dist.isNotEmpty) ...[
-              SizedBox(width: _s(12, 8)),
-              Text(dist, style: TextStyle(color: const Color(0xFFD0D0D0), fontSize: _s(21, 15), fontWeight: FontWeight.w600)),
-            ],
-          ]),
+        child: SizedBox(
+          height: _rowH * k,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: Rv.s12 * k),
+            child: _listHead(icon, p.name, p.address, small: true, trailing: dist.isEmpty ? null : Text(dist, style: _t(Rv.subtitle))),
+          ),
         ),
       ),
     );
+  }
+
+  /// Rivian's list card's insides: a circle icon, a bold title, a grey line under it. [small]: a list's (a 40 pt
+  /// circle, a headline), else a card's own (52 pt, a title)
+  Widget _listHead(IconData icon, String title, String? sub, {Widget? trailing, bool small = false, Color iconColor = Rv.text}) {
+    final d = (small ? Rv.circle - Rv.s12 : Rv.circleSmall) * k;
+    return Row(children: [
+      Container(
+        width: d,
+        height: d,
+        decoration: const BoxDecoration(color: Rv.circleFill, shape: BoxShape.circle),
+        child: Icon(icon, color: iconColor, size: (small ? Rv.iconSmall : Rv.icon) * k),
+      ),
+      SizedBox(width: Rv.s12 * k),
+      Expanded(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, maxLines: small ? 1 : 2, overflow: TextOverflow.ellipsis, style: _t(small ? Rv.headline : Rv.title)),
+          if (sub != null && sub.isNotEmpty) ...[
+            SizedBox(height: Rv.s2 * k),
+            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: _t(small ? Rv.subtitle : Rv.subtitle)),
+          ],
+        ]),
+      ),
+      if (trailing != null) ...[SizedBox(width: Rv.s8 * k), trailing],
+    ]);
   }
 
   // -- the route card --
@@ -835,16 +913,16 @@ class _NavigateViewState extends State<NavigateView> {
     final waitedLong = _pickedAt != null && DateTime.now().difference(_pickedAt!) > navPlanningPatience;
     final Widget status;
     if (error != null) {
-      status = _note(error, key: 'navError', color: const Color(0xFFFF6B6B));
+      status = _note(error, key: 'navError', color: Rv.red);
     } else if (st.navigationEnabled == false) {
-      status = _note('Turn on Navigation on the comma: it plans the route', key: 'navTurnOn', color: const Color(0xFFFFB020));
+      status = _note('Turn on Navigation on the comma: it plans the route', key: 'navTurnOn', color: Rv.orange);
     } else if (routed) {
       final arrival = DateTime.now().add(Duration(seconds: st.navTimeRemaining.round()));
       status = Row(key: const ValueKey('navEta'), children: [
         _figure('ARRIVE', formatArrival(arrival)),
-        SizedBox(width: _s(34, 24)),
+        SizedBox(width: Rv.s24 * k),
         _figure('TIME', formatNavDuration(st.navTimeRemaining)),
-        SizedBox(width: _s(34, 24)),
+        SizedBox(width: Rv.s24 * k),
         _figure('DISTANCE', formatNavDistance(st.navDistanceRemaining, st.isMetric)),
       ]);
     } else {
@@ -855,52 +933,81 @@ class _NavigateViewState extends State<NavigateView> {
         key: waitedLong ? 'navNoRoute' : 'navPlanning',
       );
     }
-    return Container(
-      key: const ValueKey('navRouteCard'),
-      padding: _phone ? const EdgeInsets.all(16) : EdgeInsets.all(26 * u),
-      decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(_phone ? 20 : 24 * u)),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: _s(32, 22), fontWeight: FontWeight.bold)),
-        if (p.address.isNotEmpty) ...[
-          SizedBox(height: _s(6, 4)),
-          Text(p.address, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(22, 13))),
-        ],
-        SizedBox(height: _s(18, 12)),
-        status,
-        // the trip in the Rivian's own navigation (Rivian Navigation Sync on the comma), or how to get it
-        if (st.rivian?.trip case final trip?) ...[
-          SizedBox(height: _s(20, 12)),
-          _rivianTrip(trip),
-        ] else if (st.brand == 'rivian') ...[
-          SizedBox(height: _s(14, 10)),
-          _note('Start the trip in your Rivian to see battery at arrival and charging stops', key: 'navRivianHint', color: _grey),
-        ],
-        SizedBox(height: _s(20, 16)),
-        Row(children: [
-          Expanded(
-            child: justPicked
-                ? _bigButton('Start', widget.onClose, primary: true, key: 'navStart')
-                : _bigButton('Back to driving', widget.onClose, primary: true, key: 'navBackToDriving'),
-          ),
-          SizedBox(width: _s(14, 8)),
-          Expanded(child: _bigButton(justPicked ? 'Cancel' : 'End route', _cancel, key: justPicked ? 'navCancel' : 'navEndRoute')),
-        ]),
-        SizedBox(height: _s(14, 8)),
-        // two to a row, each half the card like Start and Cancel; an odd one out takes the whole row
-        for (final (i, pair) in _pairs([
-          _button('Save as Home', () => widget.settings.setNavHome(p), key: 'navSaveHome'),
-          _button('Save as Work', () => widget.settings.setNavWork(p), key: 'navSaveWork'),
-          _button(widget.settings.navSaved.any((k) => k.sameSpot(p)) ? 'Saved ✓' : 'Save place…', () => _savePlace(p), key: 'navSavePlace'),
-          if (!justPicked) _button('New destination', () => setState(() => _newSearch = true), key: 'navNewSearch'),
-        ]).indexed) ...[
-          if (i > 0) SizedBox(height: _s(10, 8)),
+    // the trip in the Rivian's own navigation (Rivian Navigation Sync on the comma), or how to get it
+    final Widget? trip = st.rivian?.trip != null
+        ? _rivianTrip(st.rivian!.trip!)
+        : (st.brand == 'rivian'
+            ? _note('Start the trip in your Rivian to see battery at arrival and charging stops', key: 'navRivianHint', color: Rv.text3)
+            : null);
+    final saved = widget.settings.navSaved.any((x) => x.sameSpot(p));
+    final actions = [
+      _pill('Set Home', () => widget.settings.setNavHome(p), key: 'navSaveHome', small: true, icon: Icons.home_outlined),
+      _pill('Set Work', () => widget.settings.setNavWork(p), key: 'navSaveWork', small: true, icon: Icons.work_outline),
+      _pill(saved ? 'Saved ✓' : 'Save…', () => _savePlace(p), key: 'navSavePlace', small: true, icon: saved ? null : Icons.bookmark_outline),
+      if (!justPicked) _pill('New', () => setState(() => _newSearch = true), key: 'navNewSearch', small: true, icon: Icons.search),
+    ];
+    final two = _twoColumns(true) && trip != null;
+    final main = [
+      _listHead(Icons.flag_outlined, p.name, p.address, iconColor: Rv.accent),
+      SizedBox(height: Rv.s16 * k),
+      // one height for the figures and for the notes before them, so nothing moves as the route arrives
+      ConstrainedBox(constraints: BoxConstraints(minHeight: Rv.s40 * k), child: Align(alignment: Alignment.centerLeft, child: status)),
+      SizedBox(height: Rv.s16 * k),
+      // side by side; in a sideways phone's narrower first column, one above the other
+      Flex(direction: two ? Axis.vertical : Axis.horizontal, mainAxisSize: MainAxisSize.min, crossAxisAlignment: two ? CrossAxisAlignment.stretch : CrossAxisAlignment.center, children: [
+        Flexible(
+          fit: two ? FlexFit.loose : FlexFit.tight,
+          child: justPicked
+              ? _pill('Start', widget.onClose, primary: true, key: 'navStart')
+              : _pill('Back to driving', widget.onClose, primary: true, key: 'navBackToDriving'),
+        ),
+        SizedBox(width: Rv.s8 * k, height: Rv.s8 * k),
+        Flexible(
+            fit: two ? FlexFit.loose : FlexFit.tight,
+            child: _pill(justPicked ? 'Cancel' : 'End route', _cancel, key: justPicked ? 'navCancel' : 'navEndRoute')),
+      ]),
+    ];
+    // all in a row when each has room for its words, else two to a row
+    Widget actionRows(double width) {
+      final perRow = width / actions.length >= 72 * k ? actions.length : 2; // one row on a phone held upright
+      final rows = [for (var i = 0; i < actions.length; i += perRow) actions.sublist(i, min(i + perRow, actions.length))];
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0) SizedBox(height: Rv.s8 * k),
           Row(children: [
-            Expanded(child: pair.first),
-            if (pair.length > 1) ...[SizedBox(width: _s(10, 8)), Expanded(child: pair.last)],
+            for (final (j, a) in row.indexed) ...[if (j > 0) SizedBox(width: Rv.s8 * k), Expanded(child: a)],
+            // an odd one out keeps the others' width
+            for (var j = row.length; j < perRow; j++) ...[SizedBox(width: Rv.s8 * k), const Expanded(child: SizedBox())],
           ]),
         ],
-      ]),
-    );
+      ]);
+    }
+
+    final Widget body;
+    if (two) {
+      body = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(flex: _colA.round(), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: main)),
+        SizedBox(width: Rv.cardPad * k),
+        Expanded(
+          flex: _colB.round(),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            trip,
+            SizedBox(height: Rv.s12 * k),
+            LayoutBuilder(builder: (context, c) => actionRows(c.maxWidth)),
+          ]),
+        ),
+      ]);
+    } else {
+      body = LayoutBuilder(
+        builder: (context, c) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ...main,
+          if (trip != null) ...[SizedBox(height: Rv.s16 * k), trip],
+          SizedBox(height: Rv.s12 * k),
+          actionRows(c.maxWidth),
+        ]),
+      );
+    }
+    return _surface('navRouteCard', body);
   }
 
   /// the Rivian's trip: its stops ahead with arrival time and charge, charging stops' arrive / leave charge, and what's
@@ -910,13 +1017,14 @@ class _NavigateViewState extends State<NavigateView> {
     final r = st.rivian!;
     final at = st.rivianAt;
     final age = at == null ? null : (r.ageS ?? 0) + DateTime.now().difference(at).inMilliseconds / 1000;
-    // a phone has less room: the next stop and the destination
+    // a phone has less room: the next stop and the destination; a short one held upright (an iPhone SE), the next stop
     final ahead = trip.ahead;
-    final stops = _phone && ahead.length > 2 ? [ahead.first, ahead.last] : ahead.take(4).toList();
-    final title = TextStyle(color: const Color(0xFFCFCFCF), fontSize: _s(18, 12), fontWeight: FontWeight.w800, letterSpacing: _s(2, 1.2));
-    final name = TextStyle(color: Colors.white, fontSize: _s(22, 15), fontWeight: FontWeight.bold);
-    final sub = TextStyle(color: const Color(0xFFBFBFBF), fontSize: _s(19, 13));
-    final time = TextStyle(color: Colors.white, fontSize: _s(24, 16), fontWeight: FontWeight.bold);
+    final stops = _upright && _areaH < 600 && ahead.isNotEmpty
+        ? [ahead.first]
+        : (_phone && ahead.length > 2 ? [ahead.first, ahead.last] : ahead.take(4).toList());
+    final name = _t(Rv.body, weight: FontWeight.w600);
+    final sub = _t(_caption);
+    final time = _t(Rv.body, weight: FontWeight.w700).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     String at2(DateTime? t) => t == null ? '' : formatArrival(t);
     Widget stop(RivianStop s) {
       final arrive = trip.arrivalAt(s);
@@ -932,26 +1040,26 @@ class _NavigateViewState extends State<NavigateView> {
         charge = soc == null ? '' : '${soc.round()}% left';
       }
       return Padding(
-        padding: EdgeInsets.only(top: _s(14, 10)),
+        padding: EdgeInsets.only(top: Rv.s12 * k),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Container(
-            width: _s(30, 22),
-            height: _s(30, 22),
+            width: Rv.s24 * k,
+            height: Rv.s24 * k,
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: s.charger ? const Color(0xFFFFA463) : navPinColor, shape: BoxShape.circle),
-            child: Icon(s.charger ? Icons.bolt : Icons.circle, size: _s(s.charger ? 20 : 10, s.charger ? 15 : 8), color: s.charger ? const Color(0xFF0B0C0D) : Colors.white),
+            decoration: BoxDecoration(color: s.charger ? navChargerColor : navPinColor, shape: BoxShape.circle),
+            child: Icon(s.charger ? Icons.bolt : Icons.circle, size: (s.charger ? 16 : 8) * k, color: s.charger ? Rv.bg : Rv.text),
           ),
-          SizedBox(width: _s(14, 10)),
+          SizedBox(width: Rv.s12 * k),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: name),
-              if (detail.isNotEmpty) ...[SizedBox(height: _s(4, 2)), Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: sub)],
+              Text(s.name, style: name),
+              if (detail.isNotEmpty) ...[SizedBox(height: Rv.s2 * k), Text(detail, style: sub)],
             ]),
           ),
-          SizedBox(width: _s(12, 8)),
+          SizedBox(width: Rv.s8 * k),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Text(at2(arrive), style: time),
-            if (charge.isNotEmpty) ...[SizedBox(height: _s(4, 2)), Text(charge, style: sub)],
+            if (charge.isNotEmpty) ...[SizedBox(height: Rv.s2 * k), Text(charge, style: sub)],
           ]),
         ]),
       );
@@ -959,32 +1067,33 @@ class _NavigateViewState extends State<NavigateView> {
     final incident = trip.incidentsAhead.isEmpty ? null : trip.incidentsAhead.first;
     final saves = trip.fasterSavesS;
     final note = incident != null
-        ? ('⚠ ${incident.label} in ${incident.km < 1.6 && !metric ? 'under a mile' : '${fmtDistanceKm(incident.km, metric)} ${distanceUnit(metric)}'}', const Color(0xFFFF9A3C))
-        : (saves != null && saves >= 60 ? ('Faster route found: saves ${(saves / 60).round()} min', const Color(0xFF3ADB6D)) : null);
+        ? ('⚠ ${incident.label} in ${incident.km < 1.6 && !metric ? 'under a mile' : '${fmtDistanceKm(incident.km, metric)} ${distanceUnit(metric)}'}', Rv.orange)
+        : (saves != null && saves >= 60 ? ('Faster route found: saves ${(saves / 60).round()} min', Rv.accent) : null);
     return Container(
       key: const ValueKey('navRivianTrip'),
-      padding: EdgeInsets.fromLTRB(_s(20, 14), _s(18, 12), _s(20, 14), _s(16, 12)),
-      decoration: BoxDecoration(color: _row, borderRadius: BorderRadius.circular(_s(18, 14))),
+      padding: EdgeInsets.fromLTRB(Rv.cardPad * k, Rv.s12 * k, Rv.cardPad * k, Rv.s12 * k),
+      decoration: BoxDecoration(color: Rv.raised, borderRadius: BorderRadius.circular(Rv.rControl * k)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text("YOUR RIVIAN'S TRIP", maxLines: 1, overflow: TextOverflow.ellipsis, style: title)),
+          Expanded(child: Text("YOUR RIVIAN'S TRIP", maxLines: 1, overflow: TextOverflow.ellipsis, style: _t(Rv.label))),
           if (trip.stops.length > 1)
             Container(
-              padding: EdgeInsets.symmetric(horizontal: _s(12, 8), vertical: _s(5, 3)),
-              decoration: BoxDecoration(color: const Color(0x26FFA463), borderRadius: BorderRadius.circular(_s(9, 7))),
-              child: Text('STOP ${trip.nextStopIndex + 1} OF ${trip.stops.length}',
-                  style: TextStyle(color: const Color(0xFFFFA463), fontSize: _s(16, 11), fontWeight: FontWeight.w800, letterSpacing: 0.8)),
+              padding: EdgeInsets.symmetric(horizontal: Rv.s8 * k, vertical: Rv.s4 * k),
+              decoration: BoxDecoration(color: Rv.orange.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(Rv.rPill)),
+              child: Text('STOP ${trip.nextStopIndex + 1} OF ${trip.stops.length}', style: _t(Rv.label, color: Rv.orange)),
             ),
         ]),
         for (final s in stops) stop(s),
         if (note != null || age != null) ...[
-          SizedBox(height: _s(14, 10)),
-          Container(height: 1, color: const Color(0x12FFFFFF)),
-          SizedBox(height: _s(12, 8)),
+          SizedBox(height: Rv.s12 * k),
+          Container(height: 1, color: Rv.line),
+          SizedBox(height: Rv.s8 * k),
           Row(children: [
-            if (note != null) Expanded(child: Text(note.$1, key: const ValueKey('navRivianNote'), maxLines: 1, overflow: TextOverflow.ellipsis, style: sub.copyWith(color: note.$2)))
-            else const Spacer(),
-            if (age != null) Text('Rivian · ${fmtAge(age).toLowerCase()}', style: sub.copyWith(color: _grey)),
+            if (note != null)
+              Expanded(child: Text(note.$1, key: const ValueKey('navRivianNote'), maxLines: 1, overflow: TextOverflow.ellipsis, style: sub.copyWith(color: note.$2)))
+            else
+              const Spacer(),
+            if (age != null) Text('Rivian · ${fmtAge(age).toLowerCase()}', style: sub.copyWith(color: Rv.text3)),
           ]),
         ],
       ]),
@@ -1005,76 +1114,36 @@ class _NavigateViewState extends State<NavigateView> {
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: TextStyle(color: _grey, fontSize: _s(19, 12), fontWeight: FontWeight.w700, letterSpacing: _s(1, 0.6))),
-            SizedBox(height: _s(4, 2)),
-            Text(value, style: TextStyle(color: Colors.white, fontSize: _s(38, 22), fontWeight: FontWeight.bold)),
+            Text(label, style: _t(Rv.label)),
+            SizedBox(height: Rv.s4 * k),
+            Text(value, style: _t(Rv.figure)),
           ]),
         ),
       );
 
-  Widget _note(String text, {required String key, Color color = const Color(0xFFBFBFBF)}) =>
-      Text(text, key: ValueKey(key), style: TextStyle(color: color, fontSize: _s(22, 15)));
+  Widget _note(String text, {required String key, Color color = Rv.text2}) => Text(text, key: ValueKey(key), style: _t(Rv.body, color: color));
 
-  Widget _bigButton(String text, VoidCallback onTap, {bool primary = false, required String key}) {
+  /// a pill button: [primary] green, else grey. [small]: a touch target's height and a chip's words, else a field's
+  /// height; [fit]: as wide as its words
+  Widget _pill(String text, VoidCallback onTap, {required String key, bool primary = false, bool small = false, bool fit = false, IconData? icon}) {
+    final fg = primary ? Rv.bg : Rv.text;
+    final label = Text(text, maxLines: 1, style: _t(small ? Rv.body : Rv.headline, color: fg, weight: small ? FontWeight.w600 : FontWeight.w700));
+    final content = icon == null
+        ? label
+        : Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, color: Rv.text2, size: Rv.iconSmall * k), SizedBox(width: Rv.s4 * k), label]);
     return Material(
-      color: primary ? _blue : const Color(0xFF2E3034),
-      borderRadius: BorderRadius.circular(16 * u),
+      color: primary ? Rv.accent : Rv.raised,
+      shape: const StadiumBorder(),
       child: InkWell(
         key: ValueKey(key),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16 * u),
+        customBorder: const StadiumBorder(),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: EdgeInsets.symmetric(vertical: _s(20, 12)),
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(text, style: TextStyle(color: Colors.white, fontSize: _phone ? 17 : max(28 * u, 17), fontWeight: FontWeight.bold)),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// a big button as wide as its text (the wide search's Cancel and Back)
-  Widget _bigButtonFit(String text, VoidCallback onTap, {required String key}) {
-    return Material(
-      color: const Color(0xFF2E3034),
-      borderRadius: BorderRadius.circular(16 * u),
-      child: InkWell(
-        key: ValueKey(key),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16 * u),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: EdgeInsets.symmetric(horizontal: _s(30, 16), vertical: _s(22, 8)),
-          child: Align(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: Text(text, style: TextStyle(color: const Color(0xFFD0D0D0), fontSize: _s(28, 17), fontWeight: FontWeight.w600))),
-        ),
-      ),
-    );
-  }
-
-  static List<List<Widget>> _pairs(List<Widget> w) => [for (var i = 0; i < w.length; i += 2) w.sublist(i, min(i + 2, w.length))];
-
-  Widget _button(String text, VoidCallback onTap, {required String key}) {
-    return Material(
-      color: const Color(0xFF2E3034),
-      borderRadius: BorderRadius.circular(12 * u),
-      child: InkWell(
-        key: ValueKey(key),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12 * u),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: EdgeInsets.symmetric(horizontal: _s(16, 12), vertical: _s(10, 8)),
-          // as wide as its text, centred in the 44 pt
-          child: Align(
-              widthFactor: 1,
-              child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, style: TextStyle(color: Colors.white, fontSize: _phone ? 15 : max(19 * u, 15), fontWeight: FontWeight.w600)))),
+          height: (small ? Rv.touch : Rv.field) * k,
+          padding: EdgeInsets.symmetric(horizontal: (small ? Rv.s8 : Rv.s20) * k),
+          alignment: Alignment.center,
+          // never cut: a long word shrinks a little instead
+          child: fit ? content : FittedBox(fit: BoxFit.scaleDown, child: content),
         ),
       ),
     );

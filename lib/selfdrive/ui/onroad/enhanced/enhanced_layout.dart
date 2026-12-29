@@ -35,6 +35,7 @@ import 'package:opview/selfdrive/ui/onroad/nav_guidance_painter.dart';
 import 'package:opview/selfdrive/ui/onroad/throttled.dart';
 import 'package:opview/selfdrive/ui/onroad/top_row.dart';
 import 'package:opview/services/app_settings.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 
 // -- sizes, in comma four pixels --
 
@@ -176,7 +177,8 @@ class EnhancedLayout extends StatelessWidget {
       final st = uiState;
       final w = constraints.maxWidth, h = constraints.maxHeight;
       final unit = enhancedUnit(Size(w, h));
-      final radius = BorderRadius.circular(enhancedCornerRadius * unit);
+      // the app's one box corner (Rv.rCard), so the camera matches the cards around it
+      final radius = BorderRadius.circular(Rv.rCard * Rv.scale(context));
       final edge = (enhancedBorderWidth + enhancedMargin) * unit;  // screen edge to corner elements
       final frame = frameFor(w, h);
       bool shows(DriveSection s) => !hiddenSections.contains(s);
@@ -195,6 +197,8 @@ class EnhancedLayout extends StatelessWidget {
           children: [
             // camera over the whole screen, with the path, lane lines and lead box
             videoBuilder(frame),
+            // Safari doesn't round a <video> by its clip: the page's colour over the corners outside the curve
+            IgnorePointer(child: CustomPaint(painter: CornerMask(radius.topLeft.x))),
             CustomPaint(
               painter: ModelRendererPainter(
                 state: st,
@@ -1028,4 +1032,22 @@ double _interp(double x, double x0, double x1, double y0, double y1) {
   if (x <= x0) return y0;
   if (x >= x1) return y1;
   return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+}
+
+/// paints [Rv.bg] outside a rounded rectangle of corner [r]: covers a video the clip can't round (Safari)
+class CornerMask extends CustomPainter {
+  final double r;
+  const CornerMask(this.r);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = Offset.zero & size;
+    canvas.drawPath(
+      Path.combine(PathOperation.difference, Path()..addRect(box), Path()..addRRect(RRect.fromRectAndRadius(box, Radius.circular(r)))),
+      Paint()..color = Rv.bg,
+    );
+  }
+
+  @override
+  bool shouldRepaint(CornerMask old) => old.r != r;
 }

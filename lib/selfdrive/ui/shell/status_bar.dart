@@ -9,32 +9,38 @@ import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/onroad/clock_renderer.dart';
 import 'package:opview/selfdrive/ui/details/details_format.dart' show formatGear, networkBars;
 import 'package:opview/selfdrive/ui/onroad/throttled.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
 
 /// height of the bar in mockup pixels
 const statusBarHeight = 84.0;
 
-const _barColor = Color(0xFF0E0F10);
-const _labelColor = Color(0xFF8C8C8C);
-const _good = Color(0xFF3ADB6D);
-const _warn = Color(0xFFFF9A3C);
+/// the bar's height across [width]: two rows of four, and taller, when one row doesn't fit
+double statusBarHeightFor(double width, double unit, {required bool phone}) =>
+    max(statusBarHeight * unit * (!phone && width < 1200 * unit ? 1.5 : 1), 56.0);
+
+const _good = Rv.accent;
+const _warn = Rv.orange;
 const _noValue = '–';
 
-/// a phone's caps label over a figure (the upright grid, and the bar sideways): 11 pt
-const _capsLabel = TextStyle(color: _labelColor, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5, height: 1.0);
+/// Details on: a green wash behind a green label
+const _onFill = Color(0x263ADB6D);
+
+/// a phone's caps label over a figure (the upright grid, and the bar sideways)
+const _capsLabel = Rv.label;
 
 /// the figures in the bar, left to right, as (label, value, colour)
 List<(String, String, Color)> statusBarFigures(UIState st) {
   final seen = st.deviceSeen;
   final calibrated = st.calStatus == 'calibrated';
   return [
-    ('CPU', seen ? '${st.cpuTempC.round()}°C' : _noValue, Colors.white),
-    ('MEM', seen ? '${st.memoryUsagePercent}%' : _noValue, Colors.white),
-    ('DISK', seen ? '${(100 - st.freeSpacePercent).round()}%' : _noValue, Colors.white),
-    ('POWER', seen ? '${st.powerDrawW.toStringAsFixed(1)} W' : _noValue, Colors.white),
+    ('CPU', seen ? '${st.cpuTempC.round()}°C' : _noValue, Rv.text),
+    ('MEM', seen ? '${st.memoryUsagePercent}%' : _noValue, Rv.text),
+    ('DISK', seen ? '${(100 - st.freeSpacePercent).round()}%' : _noValue, Rv.text),
+    ('POWER', seen ? '${st.powerDrawW.toStringAsFixed(1)} W' : _noValue, Rv.text),
     ('CALIB', calibrated ? '100%' : (st.calPerc > 0 ? '${st.calPerc}%' : _noValue), calibrated ? _good : _warn),
-    ('GEAR', formatGear(st.gearShifter), Colors.white),
+    ('GEAR', formatGear(st.gearShifter), Rv.text),
   ];
 }
 
@@ -72,8 +78,8 @@ class StatusBar extends StatelessWidget {
     return Container(
       key: const ValueKey('statusBar'),
       // with the Details switch, tall enough to tap
-      height: max(statusBarHeight * unit * (twoRows ? 1.5 : 1), 56.0),
-      color: _barColor,
+      height: max(statusBarHeight * unit * (twoRows ? 1.5 : 1), 56.0), // statusBarHeightFor
+      color: Rv.bg,
       // a phone: lined up with the camera and cards, and the Details button clear of the bar's top and bottom
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       // the figures change a few times a second at most; no need to rebuild on every frame
@@ -98,8 +104,8 @@ class StatusBar extends StatelessWidget {
             ClockText(
               key: const ValueKey('statusBarClock'),
               mode: clockMode,
-              style: TextStyle(color: Colors.white, fontSize: 32 * unit, fontWeight: FontWeight.bold, height: 1.0),
-              suffixStyle: TextStyle(color: const Color(0xFFA6A6A6), fontSize: 18 * unit, fontWeight: FontWeight.w600, height: 1.0),
+              style: Rv.figure.copyWith(fontSize: 32 * unit, fontWeight: FontWeight.w700),
+              suffixStyle: Rv.label.copyWith(color: Rv.text2, fontSize: 18 * unit),
               suffixGap: 6 * unit,
             ),
             for (final (label, value, color) in figures.take(3)) _figure(label, value, color),
@@ -139,13 +145,13 @@ class StatusBar extends StatelessWidget {
     );
   }
 
-  Widget _divider() => Container(width: 1, height: phone ? 32 : 34 * unit, color: const Color(0x1FFFFFFF));
+  Widget _divider() => Container(width: 1, height: phone ? 32 : 34 * unit, color: Rv.line);
 
   Widget _stacked(String label, Widget value, {Key? key}) => Column(
         key: key,
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [Text(label, maxLines: 1, style: _capsLabel), const SizedBox(height: 4), value],
+        children: [Text(label, maxLines: 1, style: _capsLabel), const SizedBox(height: Rv.s4), value],
       );
 
   Widget _figure(String label, String value, Color color) {
@@ -155,17 +161,11 @@ class StatusBar extends StatelessWidget {
       textBaseline: TextBaseline.alphabetic,
       children: [
         Text(label,
-            style: TextStyle(color: _labelColor, fontSize: 19 * unit, fontWeight: FontWeight.w600, letterSpacing: 0.4 * unit, height: 1.0)),
+            style: Rv.label.copyWith(fontSize: 19 * unit, letterSpacing: 0.8 * unit)),
         SizedBox(width: 10 * unit),
         Text(
           value,
-          style: TextStyle(
-            color: color,
-            fontSize: 27 * unit,
-            fontWeight: FontWeight.bold,
-            height: 1.0,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
+          style: Rv.figure.copyWith(color: color, fontSize: 27 * unit),
         ),
       ],
     );
@@ -178,7 +178,7 @@ class StatusBar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         Text('WI-FI',
-            style: TextStyle(color: _labelColor, fontSize: 19 * unit, fontWeight: FontWeight.w600, letterSpacing: 0.4 * unit, height: 1.0)),
+            style: Rv.label.copyWith(fontSize: 19 * unit, letterSpacing: 0.8 * unit)),
         SizedBox(width: 10 * unit),
         _bars(bars, 1),
       ],
@@ -197,7 +197,7 @@ class StatusBar extends StatelessWidget {
             width: 8 * k * unit,
             height: (8 + i * 6) * k * unit,
             decoration: BoxDecoration(
-              color: i < bars ? _good : const Color(0x40FFFFFF),
+              color: i < bars ? _good : Rv.dotOff,
               borderRadius: BorderRadius.circular(2 * unit),
             ),
           ),
@@ -220,23 +220,23 @@ class DetailsButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = on ? _good : const Color(0xFFBFBFBF);
+    final color = on ? _good : Rv.text;
     return Material(
-      // a button even when off: a quiet fill; on, a green tint, with a green label
-      color: on ? const Color(0x333ADB6D) : const Color(0xFF16171A),
-      borderRadius: BorderRadius.circular(12 * unit),
+      // a pill even when off: a quiet card fill; on, a green tint, with a green label
+      color: on ? _onFill : Rv.card,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard), side: BorderSide(color: on ? _onFill : Rv.line)),
       child: InkWell(
         key: const ValueKey('statusDetails'),
-        borderRadius: BorderRadius.circular(12 * unit),
+        customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard)),
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: EdgeInsets.symmetric(horizontal: phone ? 16 : 18 * unit),
+          constraints: const BoxConstraints(minHeight: Rv.touch),
+          padding: EdgeInsets.symmetric(horizontal: phone ? Rv.s16 : 20 * unit),
           // as wide as its label: it sits on the left, not across the screen
           child: Align(widthFactor: 1, child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.insights, color: color, size: phone ? 20 : 30 * unit),
-            SizedBox(width: phone ? 8 : 10 * unit),
-            Text('Details', style: TextStyle(color: color, fontSize: phone ? 15 : 24 * unit, fontWeight: FontWeight.w600, height: 1.0)),
+            Icon(Icons.insights, color: color, size: phone ? Rv.iconSmall : 30 * unit),
+            SizedBox(width: phone ? Rv.s8 : 10 * unit),
+            Text('Details', style: Rv.headline.copyWith(color: color, fontSize: phone ? 15 : 24 * unit, height: 1.0)),
           ])),
         ),
       ),
@@ -250,11 +250,13 @@ class StatusGrid extends StatelessWidget {
   final UIState uiState;
   final ClockMode clockMode;
 
-  const StatusGrid({super.key, required this.uiState, required this.clockMode});
+  /// 52 pt tiles; 44 on a short phone, where the camera needs the room
+  final double tileHeight;
 
-  static const _value = TextStyle(
-      color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600, height: 1.0, fontFeatures: [FontFeature.tabularFigures()]);
-  static const _suffix = TextStyle(color: Color(0xFFA6A6A6), fontSize: 11, fontWeight: FontWeight.w600, height: 1.0);
+  const StatusGrid({super.key, required this.uiState, required this.clockMode, this.tileHeight = 52});
+
+  static const _value = Rv.figure;
+  static const _suffix = TextStyle(color: Rv.text2, fontSize: 11, fontWeight: FontWeight.w600, height: 1.0);
 
   @override
   Widget build(BuildContext context) {
@@ -280,20 +282,22 @@ class StatusGrid extends StatelessWidget {
         ];
         Widget tile((String, Widget) cell) => Expanded(
               child: Container(
-                height: 52,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(color: const Color(0xFF16171A), borderRadius: BorderRadius.circular(12)),
+                // two rows and an 8 gap: the height the shell keeps for the grid
+                height: tileHeight,
+                padding: const EdgeInsets.symmetric(horizontal: Rv.s12),
+                decoration: BoxDecoration(
+                    color: Rv.card, borderRadius: BorderRadius.circular(Rv.rCard), border: Border.all(color: Rv.line)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
                   Text(cell.$1, maxLines: 1, style: _capsLabel),
-                  const SizedBox(height: 6),
+                  SizedBox(height: tileHeight < 52 ? 2 : Rv.s8 - 2),
                   FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: cell.$2),
                 ]),
               ),
             );
         Widget row(int from) => Row(children: [
-              for (var i = from; i < from + 4; i++) ...[if (i > from) const SizedBox(width: 8), tile(cells[i])],
+              for (var i = from; i < from + 4; i++) ...[if (i > from) const SizedBox(width: Rv.s8), tile(cells[i])],
             ]);
-        return Column(mainAxisSize: MainAxisSize.min, children: [row(0), const SizedBox(height: 8), row(4)]);
+        return Column(mainAxisSize: MainAxisSize.min, children: [row(0), const SizedBox(height: Rv.s8), row(4)]);
       },
     );
   }
@@ -304,7 +308,7 @@ class StatusGrid extends StatelessWidget {
           Container(
             width: 4,
             height: 6.0 + i * 4,
-            decoration: BoxDecoration(color: i < bars ? _good : const Color(0x40FFFFFF), borderRadius: BorderRadius.circular(1)),
+            decoration: BoxDecoration(color: i < bars ? _good : Rv.dotOff, borderRadius: BorderRadius.circular(1)),
           ),
         ],
       ]);
@@ -320,24 +324,25 @@ class DetailsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = on ? _good : Colors.white;
+    final color = on ? _good : Rv.text;
     return Material(
-      color: on ? const Color(0x263ADB6D) : const Color(0xFF16171A),
-      borderRadius: BorderRadius.circular(12),
+      color: on ? _onFill : Rv.card,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard), side: BorderSide(color: on ? _onFill : Rv.line)),
       child: InkWell(
         key: const ValueKey('statusDetails'),
-        borderRadius: BorderRadius.circular(12),
+        customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard)),
         onTap: onTap,
         child: SizedBox(
-          height: 44,
+          // Rv.touch, not Rv.field: the shell keeps 44 pt for this row (app_shell's `below`)
+          height: Rv.touch,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: Rv.s20),
             child: Row(children: [
-              Icon(Icons.insights, color: color, size: 20),
-              const SizedBox(width: 10),
-              Text('Details', style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w600, height: 1.0)),
+              Icon(Icons.insights, color: color, size: Rv.icon),
+              const SizedBox(width: Rv.s12),
+              Text('Details', style: Rv.headline.copyWith(color: color)),
               const Spacer(),
-              Icon(on ? Icons.expand_less : Icons.expand_more, color: on ? _good : _labelColor, size: 22),
+              Icon(on ? Icons.expand_less : Icons.expand_more, color: on ? _good : Rv.text3, size: Rv.icon),
             ]),
           ),
         ),

@@ -5,19 +5,20 @@
 //   row 2: LONGITUDINAL | LEAD | DRIVER & ROAD (three equal cards)
 //
 // a phone held upright, with the camera above it (no camera window): the cards condensed to
-// four rows of their key figures, sized in iOS points rather than the mockup's pixels
+// four rows of their key figures, like Rivian's list cards (the title over a small chip, then the figures)
 //
-// sizes are in the redesign mockup's pixels for a 1770x916 camera area, scaled by `unit`
+// the grid is in the redesign mockup's pixels for a 1770x916 camera area, scaled by `unit`; what is in the cards
+// takes Rv's tokens, times `k` (Rv.scale, held to what the grid has room for)
 
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/details/details_format.dart';
-import 'package:opview/selfdrive/ui/details/truck_view.dart';
 import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart';
 import 'package:opview/selfdrive/ui/onroad/exp_button.dart' show angleColor, torqueColor;
 import 'package:opview/selfdrive/ui/onroad/model_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/throttled.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 
 const detailsRefWidth = 1770.0;
@@ -30,27 +31,56 @@ const _gap = 16.0;
 /// upright, the steering card is taller: its graph goes under the figures
 const detailsUprightSteeringHeight = 640.0;
 
+/// upright, the four condensed cards under the camera: their rows, the gaps and the room they take (iOS points)
+const detailsCompactRowHeight = 56.5;
+const detailsCompactGap = Rv.s8;
+const detailsCompactHeight = 4 * detailsCompactRowHeight + 3 * detailsCompactGap;
+
 /// the bottom cards' height: what is left under the first row
 const detailsCardHeight = detailsRefHeight - 2 * _pad - detailsCameraHeight - _gap;
+
+/// sideways, both Details pages (DRIVE and TRUCK) on one grid of three equal columns: the first row a wide card over
+/// two of them and [side] (the camera, the tires) over the third, the second row three cards. Every edge lines up, and
+/// switching pages moves nothing. A phone's rows share the height evenly: its 16:9 rows leave the second too short
+Widget detailsGrid(double u, {required bool phone, required Widget wide, required Widget side, required List<Widget> bottom}) {
+  return LayoutBuilder(builder: (context, c) {
+    // a group's tight gap (Rv.s8), as between the tiles and the cards upright: the page's groups are further apart
+    final gap = Rv.s8 * Rv.scale(context);
+    final column = (c.maxWidth - 2 * gap) / 3;
+    // the rows fill the page: DRIVE (the status bar under it) and TRUCK (the page's full height) both reach its bottom
+    final top = phone ? (c.maxHeight - gap) / 2 : (c.maxHeight - gap) * detailsCameraHeight / (detailsCameraHeight + detailsCardHeight);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        height: top,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: wide), SizedBox(width: gap), SizedBox(width: column, child: side)]),
+      ),
+      SizedBox(height: gap),
+      Expanded(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < bottom.length; i++) ...[if (i > 0) SizedBox(width: gap), Expanded(child: bottom[i])],
+        ]),
+      ),
+    ]);
+  });
+}
 
 /// unit for a Details area of [size]; upright the camera window spans the width
 double detailsUnit(Size size) => size.height > size.width
     ? size.width / (detailsCameraWidth + 2 * _pad)
     : min(size.width / detailsRefWidth, size.height / detailsRefHeight);
 
+/// the cards' token multiplier for a grid of [unit]: this screen's Rv.scale, but no more than the grid's cards have room
+/// for (a head unit's camera window leaves its cards about a phone's sizes)
+double detailsTokenScale(BuildContext context, double unit) => min(Rv.scale(context), unit * 1.6);
+
 // -- colours --
 
-const _cardColor = Color(0xFF17181A);
-const _cardEdge = Color(0x0FFFFFFF);
-const _labelColor = Color(0xFF8C8C8C);
-const _rowLabelColor = Color(0xFFA6A6A6);
-const _traceBackground = Color(0xFF141517);
-const _green = Color(0xFF3ADB6D);
-const _orange = Color(0xFFFF9A3C);
-const _blue = Color(0xFF4D9DFF);
-const _red = Color(0xFFFF5A5A);
-const _grey = Color(0xFFBFBFBF);
-const _dim = Color(0xFF8A8A8A);
+const _labelColor = Rv.text3;
+const _green = Rv.accent;
+const _orange = Rv.orange;
+const _blue = Rv.blue;
+const _red = Rv.red;
+const _dim = Rv.text3;
 
 /// the steering angle scale runs this far each way: a full turn (Gerry 2026-11-06)
 const detailsAngleRange = 360.0;
@@ -60,7 +90,7 @@ const detailsGapTooClose = 0.8;  // s
 const detailsGapClose = 1.4;     // s
 const detailsGapScale = 3.0;     // s at the right end of the bar
 
-/// Details shows the TRUCK/SUV page (Rivian's data) rather than the driving cards; for this run of the app
+/// a Rivian's Road screen is on its TRUCK/SUV page (Rivian's data) rather than the driving view; for this run of the app
 final detailsTruckPage = ValueNotifier<bool>(false);
 
 class DetailsView extends StatelessWidget {
@@ -78,115 +108,76 @@ class DetailsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // a Rivian: DRIVE | TRUCK switches between the driving cards and Rivian's data about the vehicle
-    return ValueListenableBuilder<bool>(
-      valueListenable: detailsTruckPage,
-      builder: (context, truck, _) => truck && uiState.brand == 'rivian'
-          ? ThrottledByVersion(
-              state: uiState,
-              builder: (_) => TruckView(uiState: uiState, phone: phone || cameraWindow == null, onDrive: () => detailsTruckPage.value = false),
-            )
-          : _drive(),
-    );
-  }
-
-  Widget _drive() {
     return LayoutBuilder(builder: (context, c) {
       final camera = cameraWindow;
       if (camera == null) {
         return KeyedSubtree(
           key: const ValueKey('detailsView'),
-          child: ThrottledByVersion(state: uiState, builder: (_) => _Cards(st: uiState, u: 1, camera: null).compact()),
+          child: ThrottledByVersion(state: uiState, builder: (_) => _Cards(st: uiState, u: 1, k: 1, camera: null).compact()),
         );
       }
       final upright = c.maxHeight > c.maxWidth;
       final u = detailsUnit(c.biggest);
+      final k = detailsTokenScale(context, u);
       final cards = ThrottledByVersion(
         state: uiState,
-        builder: (_) => _Cards(st: uiState, u: u, camera: camera, upright: upright, phone: phone),
+        builder: (_) => _Cards(st: uiState, u: u, k: k, camera: camera, upright: upright, phone: phone),
       );
       return Container(
         key: const ValueKey('detailsView'),
-        // the app's own background (shellBarColor): a shade apart, the camera area's rounded
-        // corners showed as a frame around the cards
-        color: const Color(0xFF0E0F10),
-        padding: EdgeInsets.all(_pad * u),
+        // the app's own background: a shade apart, the camera area's rounded corners showed as a frame around the cards
+        color: Rv.bg,
+        // TRUCK's padding too (truck_view.dart)
+        padding: EdgeInsets.all(Rv.s8 * k),
         child: cards,
       );
     });
   }
 }
 
+/// "DRIVER & ROAD" -> "Driver & road"
+String _sentence(String title) => title[0] + title.substring(1).toLowerCase();
+
 class _Cards extends StatelessWidget {
   final UIState st;
   final double u;
+
+  /// Rv's token sizes times this (detailsTokenScale)
+  final double k;
   final Widget? camera;
   final bool upright;
   final bool phone;
 
-  /// the mockup's [px] scaled, and on a phone never under [floor] pt
-  double _f(double px, double floor) => phone ? max(px * u, floor) : px * u;
+  const _Cards({required this.st, required this.u, required this.k, required this.camera, this.upright = false, this.phone = false});
 
-  const _Cards({required this.st, required this.u, required this.camera, this.upright = false, this.phone = false});
+  /// [s] at this screen's size, on one line; on a phone never under [floor] pt
+  TextStyle _ts(TextStyle s, {double floor = 11, Color? color}) {
+    final size = s.fontSize! * k;
+    return s.copyWith(fontSize: phone ? max(size, floor) : size, height: 1.0, color: color);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final cam = camera;
+    final window = cam == null
+        ? null
+        : ClipRRect(key: const ValueKey('detailsCamera'), borderRadius: BorderRadius.circular(Rv.rCard * Rv.scale(context)), child: cam);
     if (upright) {
       final gap = SizedBox(height: _gap * u);
       Widget card(double h, Widget child) => SizedBox(height: h * u, child: child);
-      final cam = camera;
       return ListView(padding: EdgeInsets.zero, children: [
-        if (cam != null) ...[
-          ClipRRect(
-            key: const ValueKey('detailsCamera'),
-            borderRadius: BorderRadius.circular(16 * u),
-            child: card(detailsCameraHeight, cam),
-          ),
-          gap,
-        ],
+        if (window != null) ...[card(detailsCameraHeight, window), gap],
         card(detailsUprightSteeringHeight, _steering()),
         for (final c in [_longitudinal(), _lead(), _driverAndRoad()]) ...[gap, card(detailsCardHeight, c)],
       ]);
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          height: detailsCameraHeight * u,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: _steering()),
-              SizedBox(width: _gap * u),
-              ClipRRect(
-                key: const ValueKey('detailsCamera'),
-                borderRadius: BorderRadius.circular(16 * u),
-                child: SizedBox(width: detailsCameraWidth * u, height: detailsCameraHeight * u, child: camera!),
-              ),
-            ],
-          ),
-        ),
-        SizedBox(height: _gap * u),
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: _longitudinal()),
-              SizedBox(width: _gap * u),
-              Expanded(child: _lead()),
-              SizedBox(width: _gap * u),
-              Expanded(child: _driverAndRoad()),
-            ],
-          ),
-        ),
-      ],
-    );
+    return detailsGrid(u, phone: phone, wide: _steering(), side: window!, bottom: [_longitudinal(), _lead(), _driverAndRoad()]);
   }
 
   // -- a phone held upright --
 
-  /// the four cards as rows of their key figures (iOS points: 11 pt labels, 20 pt figures);
-  /// scrolls only if the phone is too short for all four
+  /// the four cards as rows of their key figures (iOS points), in the room the shell keeps for them under the camera
+  /// (detailsCompactHeight): the page with the video never scrolls
   Widget compact() {
     final (String mode, Color modeColor) = _mode();
     final on = st.latActive;
@@ -227,83 +218,63 @@ class _Cards extends StatelessWidget {
         _fig('DIST', distanceUnit.isEmpty ? distance : '$distance $distanceUnit', color: warn),
         _fig('GAP', gap == null ? enhancedNoLeadValue : '${gap.toStringAsFixed(1)} s', color: warn),
         _fig('CLOSING', lead == null ? enhancedNoLeadValue : formatLeadRelSpeed(vRel, st.speedConv, st.isMetric ? 'km/h' : 'mph'),
-            color: lead == null ? _dim : Colors.white),
-        if (ttl != null && ttl < 99) _fig('IMPACT', '${ttl.toStringAsFixed(1)} s'),
+            color: lead == null ? _dim : Rv.text),
+        // always there, so the other figures never move
+        _fig('IMPACT', ttl != null && ttl < 99 ? '${ttl.toStringAsFixed(1)} s' : (lead == null ? enhancedNoLeadValue : detailedNoValue),
+            color: lead == null ? _dim : Rv.text),
       ]),
       _row('DRIVER', [
         if (seen) st.dmFaceDetected ? ('FACE', _green) : ('NO FACE', _orange),
         if (signal != null) (signal, _orange),
         for (final b in bsm) (b, _orange),
       ], [
-        _fig('ATTENTION', seen ? '${attention.round()}%' : detailedNoValue,
-            color: seen && st.dmAwarenessUnfull ? _orange : Colors.white),
+        _fig('ATTENTION', seen ? '${attention.round()}%' : detailedNoValue, color: seen && st.dmAwarenessUnfull ? _orange : Rv.text),
         _fig('LEFT LANE', prob(1)),
         _fig('RIGHT LANE', prob(2)),
       ]),
     ];
-    // a Rivian: DRIVE | TRUCK above the rows
-    if (st.brand == 'rivian') {
-      rows.insert(
-          0,
-          Align(
-            alignment: Alignment.centerLeft,
-            child: DetailsPageSwitch(truck: false, truckLabel: truckPageLabel(st), onChanged: (truck) => detailsTruckPage.value = truck, unit: 1, phone: true),
-          ));
-    }
-    return ListView.separated(
-      padding: EdgeInsets.zero,
-      physics: const ClampingScrollPhysics(),
-      itemCount: rows.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (_, i) => rows[i],
-    );
+    // the rows share the room: a short phone's camera leaves less (never under 40 pt a row; they aren't buttons), a tall one's more
+    return LayoutBuilder(builder: (context, c) {
+      final h = ((c.maxHeight - (rows.length - 1) * detailsCompactGap) / rows.length).clamp(40.0, 64.0);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (var i = 0; i < rows.length; i++) ...[if (i > 0) const SizedBox(height: detailsCompactGap), SizedBox(height: h, child: rows[i])],
+      ]);
+    });
   }
 
-  /// a card as one row: the title (and its tags) in a column on the left, the figures across
+  /// a card as one row: the title over its first tag on the left, the figures across, any further tags after them
   Widget _row(String title, List<(String, Color)> tags, List<Widget> figures) {
-    const label = TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600, height: 1.0);
     return Container(
       key: ValueKey('detailsCard_$title'),
-      height: 62,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(color: _cardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: _cardEdge)),
+      padding: const EdgeInsets.symmetric(horizontal: Rv.cardPad),
+      decoration: Rv.cardBox(),
       child: Row(children: [
         SizedBox(
-          width: 80,
+          width: 84,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(title[0] + title.substring(1).toLowerCase(), maxLines: 1, style: label),
-            for (final (text, color) in tags.take(1)) ...[
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
-                child: Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4, height: 1.0)),
-              ),
-            ],
+            Text(_sentence(title), maxLines: 1, style: Rv.headline.copyWith(height: 1.0)),
+            for (final (text, color) in tags.take(1)) ...[const SizedBox(height: 3), _tag(text, color)],
           ]),
         ),
-        for (final f in figures) Expanded(child: Padding(padding: const EdgeInsets.only(right: 8), child: f)),
-        // further tags (a signal, a blind spot): flagged after the figures
-        for (final (text, color) in tags.skip(1)) ...[
-          const SizedBox(width: 6),
-          Text(text, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700, height: 1.0)),
-        ],
+        for (final f in figures) Expanded(child: Padding(padding: const EdgeInsets.only(right: Rv.s8), child: f)),
+        for (final (text, color) in tags.skip(1)) ...[const SizedBox(width: Rv.s4), _tag(text, color)],
       ]),
     );
   }
 
-  /// a figure: an 11 pt label over a 20 pt value
-  Widget _fig(String label, String value, {Color color = Colors.white}) {
+  /// a small pill under a compact row's title
+  Widget _tag(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: Rv.s8, vertical: 3),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(Rv.rPill)),
+        child: Text(text, maxLines: 1, style: Rv.chipText.copyWith(color: color, fontSize: 11)),
+      );
+
+  /// a figure: a caps label over its value
+  Widget _fig(String label, String value, {Color color = Rv.text}) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text(label, maxLines: 1, style: const TextStyle(color: _labelColor, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5, height: 1.0)),
-      const SizedBox(height: 4),
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Text(value,
-            style: TextStyle(
-                color: color, fontSize: 20, fontWeight: FontWeight.w600, height: 1.0, fontFeatures: const [FontFeature.tabularFigures()])),
-      ),
+      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(label, style: Rv.label)),
+      const SizedBox(height: 2), // 2, not 4: fits a short phone's 40 pt row
+      FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: Rv.figure.copyWith(color: color))),
     ]);
   }
 
@@ -317,52 +288,44 @@ class _Cards extends StatelessWidget {
 
   Widget _steering() {
     final on = st.latActive;
-    final (String mode, Color modeColor) = switch (st.steeringMode) {
-      LateralMode.angle => ('ANGLE', angleColor),
-      LateralMode.torque => ('TORQUE', torqueColor),
-      null => ('OFF', _dim),
-    };
+    final (String mode, Color modeColor) = _mode();
+    final col = SizedBox(width: Rv.s24 * k);
     final left = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(children: [
           Expanded(child: _big('TARGET', on ? formatSteeringAngle(st.targetSteeringAngleDeg) : detailedNoValue)),
-          SizedBox(width: 24 * u),
+          col,
           Expanded(child: _big('ACTUAL', formatSteeringAngle(st.steeringAngleDeg), color: _blue)),
         ]),
-        SizedBox(height: 8 * u),
+        SizedBox(height: Rv.s8 * k),
         Row(children: [
           Expanded(child: _kv('Rate', '${st.steeringRateDeg.toStringAsFixed(1)}°/s')),
-          SizedBox(width: 26 * u),
+          col,
           Expanded(child: _kv('Torque cmd', on ? '${(st.torqueOutput * 100).round()}%' : detailedNoValue)),
         ]),
         Row(children: [
           Expanded(child: _kv('Driver torque', st.steeringTorque.toStringAsFixed(1))),
-          SizedBox(width: 26 * u),
+          col,
           Expanded(child: _kv('Lat accel', on ? formatAccelPair(st.latAccelWant, st.latAccelGot) : detailedNoValue)),
         ]),
       ],
     );
     // across the whole card, under the figures and the graph
     final scale = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _legend('STEERING ANGLE', [('▼ target', Colors.white), ('▮ actual', _blue)]),
-      SizedBox(height: 4 * u),
+      _legend('STEERING ANGLE', [('▼ target', Rv.text), ('▮ actual', _blue)]),
+      SizedBox(height: Rv.s4 * k),
       SizedBox(
         height: 60 * u,
         child: CustomPaint(
           key: const ValueKey('detailsAngleScale'),
-          painter: SteeringAngleScalePainter(
-            target: on ? st.targetSteeringAngleDeg : null,
-            actual: st.steeringAngleDeg,
-            unit: u,
-          ),
+          painter: SteeringAngleScalePainter(target: on ? st.targetSteeringAngleDeg : null, actual: st.steeringAngleDeg, unit: u),
         ),
       ),
     ]);
     final right = _trace('LAT ACCEL · 10 s', st.latAccelWantHistory, st.latAccelGotHistory, lo: -2, hi: 2);
     return _card(
       'STEERING',
-      lead: _pageSwitch(),
       [
         _chip(mode, modeColor, solid: true),
         if (on)
@@ -370,18 +333,21 @@ class _Cards extends StatelessWidget {
               ? _chip('SATURATED', _orange, key: const ValueKey('detailsSaturated'))
               : _chip('NOT SATURATED', _green),
       ],
-      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(
-          child: upright
-              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [left, SizedBox(height: 16 * u), Expanded(child: right)])
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [Expanded(child: left), SizedBox(width: 28 * u), Expanded(child: right)],
-                ),
-        ),
-        SizedBox(height: 10 * u),
-        scale,
-      ]),
+      // a phone sideways: the figures alone, so the card fits without scrolling
+      phone && !upright
+          ? left
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(
+                child: upright
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [left, SizedBox(height: Rv.s16 * k), Expanded(child: right)])
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [Expanded(child: left), SizedBox(width: Rv.s24 * k), Expanded(child: right)],
+                      ),
+              ),
+              SizedBox(height: Rv.s8 * k),
+              scale,
+            ]),
     );
   }
 
@@ -391,20 +357,20 @@ class _Cards extends StatelessWidget {
       'LONGITUDINAL',
       [
         _chip(st.cruiseEnabled ? 'ACC ON' : 'ACC OFF', st.cruiseEnabled ? _green : _dim),
-        if (st.personality.isNotEmpty) _chip(formatPersonality(st.personality).toUpperCase(), _grey),
+        if (st.personality.isNotEmpty) _chip(formatPersonality(st.personality).toUpperCase(), Rv.text2),
       ],
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
             Expanded(child: _big('COMMAND', st.longActive ? _accel(st.accelCommand) : detailedNoValue, unitText: 'm/s²')),
-            SizedBox(width: 24 * u),
+            SizedBox(width: Rv.s24 * k),
             Expanded(child: _big('ACTUAL', _accel(st.aEgo), unitText: 'm/s²')),
           ]),
-          SizedBox(height: 6 * u),
+          SizedBox(height: Rv.s8 * k),
           _kv('Throttle / brake', pedals.isEmpty ? '— / —' : pedals.join(' + '), color: pedals.isEmpty ? _dim : _orange),
           const Spacer(),
-          SizedBox(height: 150 * u, child: _trace('ACCEL · 10 s', st.accelCommandHistory, st.accelActualHistory, lo: -2, hi: 1.5)),
+          if (!phone) SizedBox(height: 150 * u, child: _trace('ACCEL · 10 s', st.accelCommandHistory, st.accelActualHistory, lo: -2, hi: 1.5)),
         ],
       ),
     );
@@ -413,6 +379,7 @@ class _Cards extends StatelessWidget {
   Widget _lead() {
     final lead = enhancedShowsLead(st.status) ? st.activeLead : null;
     double numOf(Map<String, dynamic> m, String k) => (m[k] as num?)?.toDouble() ?? 0.0;
+    final figures = SizedBox(width: Rv.s24 * k);
     if (lead == null) {
       return _card(
         'LEAD',
@@ -422,14 +389,13 @@ class _Cards extends StatelessWidget {
           children: [
             Row(children: [
               Expanded(child: _big('DISTANCE', enhancedNoLeadValue, color: _dim)),
-              SizedBox(width: 24 * u),
+              figures,
               Expanded(child: _big('GAP', enhancedNoLeadValue, color: _dim)),
             ]),
-            SizedBox(height: 6 * u),
-            for (final label in const ['Closing', 'Lead speed', 'Time to impact', 'Second lead'])
-              _kv(label, enhancedNoLeadValue, color: _dim),
+            SizedBox(height: Rv.s8 * k),
+            for (final label in ['Closing', if (!phone) 'Lead speed', 'Time to impact', if (!phone) 'Second lead']) _kv(label, enhancedNoLeadValue, color: _dim),
             const Spacer(),
-            _gapBar(null),
+            if (!phone) _gapBar(null),
           ],
         ),
       );
@@ -453,16 +419,16 @@ class _Cards extends StatelessWidget {
         children: [
           Row(children: [
             Expanded(child: _big('DISTANCE', distance, unitText: distanceUnit, color: warn)),
-            SizedBox(width: 24 * u),
+            figures,
             Expanded(child: _big('GAP', gap == null ? detailedNoValue : gap.toStringAsFixed(1), unitText: 's', color: warn)),
           ]),
-          SizedBox(height: 6 * u),
+          SizedBox(height: Rv.s8 * k),
           _kv('Closing', formatLeadRelSpeed(vRel, st.speedConv, speedUnit)),
-          _kv('Lead speed', '${max(0.0, (st.vEgo + vRel) * st.speedConv).round()} $speedUnit'),
+          if (!phone) _kv('Lead speed', '${max(0.0, (st.vEgo + vRel) * st.speedConv).round()} $speedUnit'),
           _kv('Time to impact', ttl != null && ttl < 99 ? '${ttl.toStringAsFixed(1)} s' : detailedNoValue),
-          _kv('Second lead', second, color: second == detailedNoValue ? Colors.white : detailedSecondLeadColor),
+          if (!phone) _kv('Second lead', second, color: second == detailedNoValue ? Rv.text : detailedSecondLeadColor),
           const Spacer(),
-          _gapBar(gap),
+          if (!phone) _gapBar(gap),
         ],
       ),
     );
@@ -479,26 +445,28 @@ class _Cards extends StatelessWidget {
       'DRIVER & ROAD',
       [
         if (seen) st.dmFaceDetected ? _chip('FACE DETECTED', _green) : _chip('FACE NOT SEEN', _orange),
+        // a phone sideways: along the top (which scales to fit), so they can't push the card's rows over
+        if (phone && signal != null) _chip(signal, _orange),
+        if (phone && bsm.isNotEmpty) _chip('BSM ${bsm.join(' ')}', _orange),
       ],
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _bar('Attention', seen ? attention / 100 : 0, st.dmAwarenessUnfull ? _orange : _green,
-              seen ? '${attention.round()}%' : detailedNoValue),
-          _kv('Monitoring', st.dmPolicy.isEmpty ? detailedNoValue : st.dmPolicy),
-          SizedBox(height: 14 * u),
-          _bar('Left lane line', prob(1), const Color(0xFFE6E6E6), probs.length > 1 ? prob(1).toStringAsFixed(2) : detailedNoValue),
-          _bar('Right lane line', prob(2), const Color(0xFFE6E6E6), probs.length > 2 ? prob(2).toStringAsFixed(2) : detailedNoValue),
+          _bar('Attention', seen ? attention / 100 : 0, st.dmAwarenessUnfull ? _orange : _green, seen ? '${attention.round()}%' : detailedNoValue),
+          if (!phone) ...[_kv('Monitoring', st.dmPolicy.isEmpty ? detailedNoValue : st.dmPolicy), SizedBox(height: Rv.s8 * k)],
+          _bar('Left lane line', prob(1), Rv.text, probs.length > 1 ? prob(1).toStringAsFixed(2) : detailedNoValue),
+          _bar('Right lane line', prob(2), Rv.text, probs.length > 2 ? prob(2).toStringAsFixed(2) : detailedNoValue),
           const Spacer(),
-          Wrap(
-            spacing: 10 * u,
-            runSpacing: 8 * u,
-            children: [
-              if (signal != null) _chip(signal, _orange),
-              if (bsm.isNotEmpty) _chip('BSM ${bsm.join(' ')}', _orange),
-              _chip('CURV ${st.curvature.toStringAsFixed(4)}', _grey),
-            ],
-          ),
+          if (!phone)
+            Wrap(
+              spacing: Rv.s8 * k,
+              runSpacing: Rv.s8 * k,
+              children: [
+                if (signal != null) _chip(signal, _orange),
+                if (bsm.isNotEmpty) _chip('BSM ${bsm.join(' ')}', _orange),
+                _chip('CURV ${st.curvature.toStringAsFixed(4)}', Rv.text2),
+              ],
+            ),
         ],
       ),
     );
@@ -506,96 +474,60 @@ class _Cards extends StatelessWidget {
 
   // -- pieces --
 
-  /// DRIVE | TRUCK, on a Rivian
-  Widget? _pageSwitch() => st.brand == 'rivian'
-      ? DetailsPageSwitch(truck: false, truckLabel: truckPageLabel(st), onChanged: (truck) => detailsTruckPage.value = truck, unit: u, phone: phone)
-      : null;
-
-  /// a card: title and chips along the top, then [body] filling the rest. A body too tall
-  /// for a short screen scrolls rather than overflowing. [lead] (the page switch) goes before the title
-  Widget _card(String title, List<Widget> chips, Widget body, {Widget? lead}) {
+  /// a card: its title and chips along the top, then [body] filling the rest; it never scrolls (a phone sideways leaves
+  /// out what doesn't fit)
+  Widget _card(String title, List<Widget> chips, Widget body) {
     return Container(
       key: ValueKey('detailsCard_$title'),
-      padding: EdgeInsets.fromLTRB(24 * u, 20 * u, 24 * u, 16 * u),
-      decoration: BoxDecoration(
-        color: _cardColor,
-        borderRadius: BorderRadius.circular(20 * u),
-        border: Border.all(color: _cardEdge),
-      ),
+      padding: EdgeInsets.all(Rv.cardPad * k),
+      decoration: Rv.cardBox(k),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(children: [
-            if (lead != null) ...[lead, SizedBox(width: 16 * u)],
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(title,
-                    style: TextStyle(color: const Color(0xFFCFCFCF), fontSize: _f(19, 11), fontWeight: FontWeight.w800, letterSpacing: 2 * u, height: 1.0)),
-              ),
-            ),
-            SizedBox(width: 10 * u),
-            if (chips.isNotEmpty)
+          SizedBox(
+            height: Rv.chip * k,
+            child: Row(children: [
+              Text(_sentence(title), maxLines: 1, style: _ts(Rv.headline, floor: 14)),
+              SizedBox(width: Rv.s8 * k),
+              // the chips scale down rather than push the title
               Expanded(
-                child: Align(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
                   alignment: Alignment.centerRight,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      for (var i = 0; i < chips.length; i++) ...[if (i > 0) SizedBox(width: 10 * u), chips[i]],
-                    ]),
-                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    for (var i = 0; i < chips.length; i++) ...[if (i > 0) SizedBox(width: Rv.s8 * k), chips[i]],
+                  ]),
                 ),
               ),
-          ]),
-          SizedBox(height: 14 * u),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, c) => SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: c.maxHeight),
-                  child: IntrinsicHeight(child: body),
-                ),
-              ),
-            ),
+            ]),
           ),
+          SizedBox(height: Rv.s12 * k),
+          Expanded(child: body),
         ],
       ),
     );
   }
 
+  /// a pill: [solid] filled with [color], else tinted with it
   Widget _chip(String text, Color color, {bool solid = false, Key? key}) {
     return Container(
       key: key,
-      padding: EdgeInsets.symmetric(horizontal: 14 * u, vertical: 6 * u),
-      decoration: BoxDecoration(
-        color: solid ? color : color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(10 * u),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: solid ? const Color(0xFF0B0C0D) : color,
-          fontSize: _f(18, 11),
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.8 * u,
-          height: 1.0,
-        ),
-      ),
+      height: Rv.chip * k,
+      alignment: Alignment.center,
+      padding: EdgeInsets.symmetric(horizontal: Rv.s12 * k),
+      decoration: BoxDecoration(color: solid ? color : color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(Rv.rPill)),
+      child: Text(text, style: _ts(Rv.chipText, color: solid ? Rv.bg : color)),
     );
   }
 
-  /// a large figure with a small label over it and an optional unit after it
-  Widget _big(String label, String value, {String unitText = '', Color color = Colors.white}) {
+  /// a large figure with a caps label over it and an optional unit after it
+  Widget _big(String label, String value, {String unitText = '', Color color = Rv.text}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label,
-            style: TextStyle(color: _labelColor, fontSize: _f(17, 11), fontWeight: FontWeight.w700, letterSpacing: 1.2 * u, height: 1.0)),
-        SizedBox(height: 6 * u),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(label, style: _ts(Rv.label))),
+        SizedBox(height: Rv.s4 * k),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -604,18 +536,10 @@ class _Cards extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Text(value,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 56 * u,
-                    fontWeight: FontWeight.w700,
-                    height: 1.0,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  )),
+              Text(value, style: _ts(Rv.figure.copyWith(fontSize: phone ? Rv.figure.fontSize : Rv.display.fontSize, fontWeight: FontWeight.w700), floor: 20, color: color)),
               if (unitText.isNotEmpty) ...[
-                SizedBox(width: 6 * u),
-                Text(unitText,
-                    style: TextStyle(color: _rowLabelColor, fontSize: _f(24, 13), fontWeight: FontWeight.w600, height: 1.0)),
+                SizedBox(width: Rv.s4 * k),
+                Text(unitText, style: _ts(Rv.subtitle, floor: 14)),
               ],
             ],
           ),
@@ -624,56 +548,36 @@ class _Cards extends StatelessWidget {
     );
   }
 
-  /// one row: label on the left, value on the right, a faint line above
-  Widget _kv(String label, String value, {Color color = Colors.white}) {
+  /// one row: the label on the left, the value on the right, a faint line above; each scales down rather than cut off
+  Widget _kv(String label, String value, {Color color = Rv.text}) {
     return Container(
-      padding: EdgeInsets.symmetric(vertical: 9 * u),
-      decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0x12FFFFFF)))),
-      child: Row(children: [
-        Expanded(
-          child: Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: _rowLabelColor, fontSize: _f(21, 13), height: 1.0)),
-        ),
-        SizedBox(width: 8 * u),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerRight,
-            child: Text(value,
-                style: TextStyle(
-                  color: color,
-                  fontSize: _f(24, 13),
-                  fontWeight: FontWeight.w700,
-                  height: 1.0,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                )),
-          ),
-        ),
-      ]),
+      padding: EdgeInsets.symmetric(vertical: Rv.s4 * k),
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: Rv.line))),
+      child: _kvInline(label, value, color),
     );
   }
 
-  /// a row with a bar under it, filled to [frac]
+  /// a row with a bar under it, filled to [frac]; a phone sideways has room for the row alone
   Widget _bar(String label, double frac, Color color, String value) {
+    if (phone && !upright) return _kv(label, value, color: color);
+    final r = BorderRadius.circular(Rv.rPill);
     return Container(
-      padding: EdgeInsets.symmetric(vertical: 8 * u),
-      decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0x12FFFFFF)))),
+      padding: EdgeInsets.symmetric(vertical: Rv.s8 * k),
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: Rv.line))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _kvInline(label, value, color),
-          SizedBox(height: 8 * u),
+          SizedBox(height: Rv.s8 * k),
           // a plain bar (no progress indicator) so the card can measure its height
           Container(
-            height: 8 * u,
-            decoration: BoxDecoration(color: const Color(0xFF2A2C30), borderRadius: BorderRadius.circular(4 * u)),
+            height: Rv.s8 * k,
+            decoration: BoxDecoration(color: Rv.raised, borderRadius: r),
             alignment: Alignment.centerLeft,
             child: FractionallySizedBox(
               widthFactor: frac.clamp(0.0, 1.0).toDouble(),
               heightFactor: 1,
-              child: DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4 * u))),
+              child: DecoratedBox(decoration: BoxDecoration(color: color, borderRadius: r)),
             ),
           ),
         ],
@@ -681,13 +585,24 @@ class _Cards extends StatelessWidget {
     );
   }
 
+  /// the label takes what the value leaves (a value up to 60% of the row); each scales down rather than cut off
   Widget _kvInline(String label, String value, Color color) {
-    return Row(children: [
-      Expanded(
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: _rowLabelColor, fontSize: _f(21, 13), height: 1.0)),
-      ),
-      Text(value, style: TextStyle(color: color, fontSize: _f(24, 13), fontWeight: FontWeight.w700, height: 1.0)),
-    ]);
+    return LayoutBuilder(builder: (context, c) {
+      return Row(children: [
+        Expanded(
+          child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(label, style: _ts(Rv.subtitle, floor: 14))),
+        ),
+        SizedBox(width: Rv.s8 * k),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: c.maxWidth * 0.6),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(value, style: _ts(Rv.body.copyWith(fontWeight: FontWeight.w600, fontFeatures: Rv.figure.fontFeatures), floor: 14, color: color)),
+          ),
+        ),
+      ]);
+    });
   }
 
   /// a small caption with a key of what each mark means
@@ -698,10 +613,10 @@ class _Cards extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(title, style: TextStyle(color: _labelColor, fontSize: _f(16, 11), fontWeight: FontWeight.w700, letterSpacing: 1 * u, height: 1.0)),
+          Text(title, style: _ts(Rv.label)),
           for (final (text, color) in keys) ...[
-            SizedBox(width: 16 * u),
-            Text(text, style: TextStyle(color: color, fontSize: _f(16, 11), height: 1.0)),
+            SizedBox(width: Rv.s12 * k),
+            Text(text, style: _ts(Rv.label.copyWith(fontWeight: FontWeight.w500, letterSpacing: 0), color: color)),
           ],
         ],
       ),
@@ -714,12 +629,12 @@ class _Cards extends StatelessWidget {
       key: ValueKey('detailsTrace_$title'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _legend(title, [('– – want', Colors.white), ('— actual', _blue)]),
-        SizedBox(height: 6 * u),
+        _legend(title, [('– – want', Rv.text), ('— actual', _blue)]),
+        SizedBox(height: Rv.s8 * k),
         Expanded(
           child: Container(
-            decoration: BoxDecoration(color: _traceBackground, borderRadius: BorderRadius.circular(12 * u)),
-            padding: EdgeInsets.symmetric(vertical: 8 * u),
+            decoration: BoxDecoration(color: Rv.bg, borderRadius: BorderRadius.circular(Rv.rControl * k)),
+            padding: EdgeInsets.symmetric(vertical: Rv.s8 * k),
             child: CustomPaint(
               painter: DetailedTracePainter(want: want, got: got, gotColor: _blue, lo: lo, hi: hi, unit: 2.2 * u),
               child: const SizedBox.expand(),
@@ -735,7 +650,7 @@ class _Cards extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _legend('FOLLOWING GAP', const []),
-        SizedBox(height: 4 * u),
+        SizedBox(height: Rv.s4 * k),
         SizedBox(
           height: 60 * u,
           child: CustomPaint(key: const ValueKey('detailsGapBar'), painter: FollowingGapPainter(gap: gap, unit: u)),

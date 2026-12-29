@@ -5,8 +5,6 @@
 // sections show is chosen in Settings > Display. The menu column and the status bar
 // around it belong to the app shell (shell/app_shell.dart)
 
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -16,6 +14,7 @@ import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart';
 import 'package:opview/selfdrive/ui/onroad/pip_layout.dart';
 import 'package:opview/selfdrive/ui/settings/settings_dialog.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/nav/places.dart' show destinationName;
 
@@ -90,11 +89,21 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
       body: LayoutBuilder(builder: (context, constraints) {
         final screenH = constraints.maxHeight;
         final scale = screenH / 1080.0;
-        // the connecting text and its buttons: by height, but readable and tappable in a small camera
-        // area (a phone), and never wider than the area
-        final textScale = min(constraints.maxWidth / 720, max(scale, 0.5));
-        // a short camera area (a phone held upright): the log's last lines only, so the buttons stay in view
-        final compact = screenH < 420;
+        // the connecting screen: token sizes times the screen's scale (Rv.scale); a short camera area (a phone
+        // held upright) gets the compact form, so it all fits without scrolling
+        final k = Rv.scale(context);
+        // the height in phone points: the icon where there is room, the compact form in a short area
+        final roomPt = screenH / k;
+        final compact = roomPt < 340;
+        final showIcon = roomPt >= 400;
+        // a tiny window: the title and the buttons only
+        final tiny = roomPt < 190;
+        // the theme's pill buttons (app.dart), as tall as the area allows and scaled with the screen
+        final button = TextButton.styleFrom(
+          minimumSize: Size(0, (compact ? Rv.touch : Rv.field) * k),
+          padding: EdgeInsets.symmetric(horizontal: Rv.s16 * k),
+          textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 15 * k, fontWeight: FontWeight.w600),
+        );
         final settings = widget.settings;
         final speedLimitDisplay = settings?.speedLimitDisplay ?? SpeedLimitDisplay.auto;
         // read by the layout through UIState.showRoadName
@@ -160,58 +169,64 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
                   child: Center(child: DataPausedTag(scale: scale)),
                 ),
 
-              // connecting overlay with rolling status log; text sized for a narrow area too (Details
-              // on a phone held upright), and over Details nearly opaque so the cards don't show through
+              // connecting overlay: a circle icon, the title and build, the log in a card, and two pill buttons;
+              // over Details nearly opaque so the cards don't show through
               if (!widget.uiState.isConnected)
                 Container(
-                  color: widget.details ? const Color(0xF2000000) : const Color(0xCC000000),
+                  color: widget.details ? const Color(0xF2000000) : const Color(0xD9000000),
                   alignment: Alignment.center,
+                  // only a safety net: every screen RiView runs on fits it without scrolling
                   child: SingleChildScrollView(
-                    padding: EdgeInsets.all(compact ? 8 : 16),
+                    padding: EdgeInsets.all((compact ? Rv.s8 : Rv.edge) * k),
                     // one readable column: the log and the buttons share its width
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 520),
+                      constraints: BoxConstraints(maxWidth: 480 * k),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            'Connecting…',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: const Color(0x99FFFFFF),
-                              fontSize: 40 * textScale,
-                              fontWeight: FontWeight.w300,
+                          // a short camera area (a phone held upright): no icon, a smaller title
+                          if (showIcon) ...[
+                            Center(
+                              child: Container(
+                                width: Rv.circle * k,
+                                height: Rv.circle * k,
+                                decoration: const BoxDecoration(color: Rv.circleFill, shape: BoxShape.circle),
+                                child: Icon(Icons.wifi_find_rounded, color: Rv.text, size: Rv.icon * k),
+                              ),
                             ),
-                          ),
-                          Text(
-                            'RiView $opviewBuild',
-                            textAlign: TextAlign.center,
-                            style: widget.phone
-                                ? TextStyle(color: const Color(0xA6FFFFFF), fontSize: max(18 * textScale, 13))
-                                : TextStyle(color: const Color(0x66FFFFFF), fontSize: 18 * textScale),
-                          ),
-                          if (widget.uiState.connectionLog.isNotEmpty) ...[
-                            SizedBox(height: compact ? 8 : 16),
-                            ConnectionLog(lines: widget.uiState.connectionLog, fontSize: max(16 * textScale, 11), compact: compact),
+                            SizedBox(height: Rv.s16 * k),
                           ],
-                          SizedBox(height: compact ? 8 : 16),
+                          Text('Connecting…',
+                              textAlign: TextAlign.center,
+                              style: (compact ? Rv.headline : Rv.title).copyWith(fontSize: (compact ? 17 : 22) * k)),
+                          if (!tiny) ...[
+                            SizedBox(height: Rv.s4 * k),
+                            Text('RiView $opviewBuild',
+                                textAlign: TextAlign.center, style: Rv.subtitle.copyWith(fontSize: (compact ? 13 : 15) * k)),
+                            // always there, a fixed height, so nothing moves as lines come in
+                            SizedBox(height: (compact ? Rv.s8 : Rv.s20) * k),
+                            ConnectionLog(lines: widget.uiState.connectionLog, fontSize: 13 * k, compact: compact),
+                          ],
+                          SizedBox(height: (compact ? Rv.s8 : Rv.s16) * k),
                           // side by side, each half the column, like the Navigate card's buttons
                           Row(children: [
                             if (widget.onSetManualHost != null)
                               Expanded(
                                 child: TextButton(
                                   key: const ValueKey('connectSetIp'),
+                                  style: button,
                                   onPressed: () => askForDeviceIp(context,
                                       loadManualHost: widget.loadManualHost, onSetManualHost: widget.onSetManualHost!),
                                   child: const Text('Set device IP', maxLines: 1),
                                 ),
                               ),
-                            if (widget.onSetManualHost != null && settings != null) const SizedBox(width: 12),
+                            if (widget.onSetManualHost != null && settings != null) SizedBox(width: Rv.s12 * k),
                             if (settings != null)
                               Expanded(
                                 child: TextButton(
                                   key: const ValueKey('connectSettings'),
+                                  style: button,
                                   onPressed: widget.onOpenSettings ??
                                       () => openSettingsMenu(context, settings,
                                           uiState: widget.uiState,
@@ -412,7 +427,7 @@ class ConnectionLog extends StatefulWidget {
   final List<String> lines;
   final double fontSize;
 
-  /// the last 3 lines, one line each (all of them are still copied)
+  /// a short area: fewer lines, no caption (all of them are still copied)
   final bool compact;
 
   const ConnectionLog({super.key, required this.lines, required this.fontSize, this.compact = false});
@@ -434,33 +449,69 @@ class _ConnectionLogState extends State<ConnectionLog> {
 
   @override
   Widget build(BuildContext context) {
-    final line = TextStyle(color: const Color(0x99FFFFFF), fontSize: widget.fontSize, fontFamily: 'monospace', height: 1.35);
+    final k = Rv.scale(context);
+    final line = TextStyle(color: Rv.text2, fontSize: widget.fontSize, fontFamily: 'monospace', height: 1.3);
+    // 44 pt to tap; a tick for a moment once copied
+    final copy = IconButton(
+      key: const ValueKey('connectionLogCopy'),
+      style: IconButton.styleFrom(minimumSize: Size.square(Rv.touch * k), fixedSize: Size.square(Rv.touch * k)),
+      tooltip: 'Copy the log',
+      onPressed: _copy,
+      icon:
+          Icon(_copied ? Icons.check_rounded : Icons.copy_rounded, size: Rv.iconSmall * k, color: _copied ? Rv.accent : Rv.text2),
+    );
+    // a fixed box of the newest lines, at its bottom; older ones go off its top (Copy still has them all).
+    // A list that can't scroll: nothing scrolls inside a card
+    final rows = widget.compact ? 3 : 4;
+    final linesBox = SizedBox(
+      height: rows * (widget.fontSize * 1.3 + Rv.s2 * k),
+      child: widget.lines.isEmpty
+          ? Align(alignment: Alignment.bottomLeft, child: Text('Looking for the comma…', style: line.copyWith(color: Rv.text3)))
+          // the top line fades out rather than being sliced
+          : ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (r) => LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: const [Colors.transparent, Colors.white],
+                stops: [0, 1 / rows],
+              ).createShader(r),
+              child: ListView(
+                reverse: true,
+                padding: EdgeInsets.zero,
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  for (final l in widget.lines.reversed)
+                    Padding(padding: EdgeInsets.only(bottom: Rv.s2 * k), child: Text(l, style: line)),
+                ],
+              ),
+            ),
+    );
     return Container(
       key: const ValueKey('connectionLog'),
-      padding: EdgeInsets.fromLTRB(14, 0, 0, widget.compact ? 8 : 12),
-      decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(12)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Expanded(
-            child: Text('CONNECTION LOG',
-                style: TextStyle(color: Color(0x80FFFFFF), fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
-          ),
-          // 44 pt to tap (inside the padded 48 pt tap target, so nothing moves); a tick for a moment once copied
-          IconButton(
-            key: const ValueKey('connectionLogCopy'),
-            style: IconButton.styleFrom(minimumSize: const Size.square(44)),
-            tooltip: 'Copy the log',
-            onPressed: _copy,
-            icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded,
-                size: 18, color: _copied ? const Color(0xFF3ADB6D) : const Color(0xB3FFFFFF)),
-          ),
-        ]),
-        for (final l in widget.compact ? widget.lines.skip(max(0, widget.lines.length - 3)) : widget.lines)
-          Padding(
-            padding: const EdgeInsets.only(right: 10, bottom: 2),
-            child: Text(l, maxLines: widget.compact ? 1 : 2, overflow: TextOverflow.ellipsis, style: line),
-          ),
-      ]),
+      decoration: Rv.cardBox(k),
+      padding: widget.compact
+          ? EdgeInsets.fromLTRB(Rv.s12 * k, Rv.s8 * k, 0, Rv.s8 * k)
+          : EdgeInsets.fromLTRB(Rv.cardPad * k, 0, Rv.s4 * k, Rv.cardPad * k),
+      child: widget.compact
+          // a short area: no caption row, the copy button beside the lines
+          ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Expanded(child: linesBox),
+              copy,
+            ])
+          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              SizedBox(
+                height: Rv.touch * k + Rv.s4 * k,
+                child: Row(children: [
+                  Expanded(child: Text('CONNECTION LOG', style: Rv.label.copyWith(fontSize: 11 * k))),
+                  copy,
+                ]),
+              ),
+              Padding(
+                padding: EdgeInsets.only(right: Rv.cardPad * k - Rv.s4 * k),
+                child: linesBox,
+              ),
+            ]),
     );
   }
 }

@@ -12,6 +12,7 @@ import 'package:opview/selfdrive/ui/gallery/gallery_view.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
 import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
 import 'package:opview/services/recorder/clip_export.dart';
@@ -227,7 +228,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a phone: Star and Export sized to their labels, Share and Delete 44 pt icons, the legend clear of them', (tester) async {
+    testWidgets('a phone: Star, Share and Delete round icon buttons beside Export, the legend clear of them', (tester) async {
       // the longest labels: starred, and in Videos (so Share shows)
       final start = DateTime.now();
       await store.save(Clip(
@@ -247,29 +248,32 @@ void main() {
             await tester.tap(saved ? find.byKey(ValueKey('clip_${start.millisecondsSinceEpoch}')) : cards.at(1));
             await _io(tester);
             expect(tester.takeException(), isNull, reason: why);
-            expect(find.text(saved ? '⤓ In Videos ✓' : '⤓ Export'), findsOneWidget, reason: why);
+            expect(find.text(saved ? 'Saved' : 'Export'), findsOneWidget, reason: why);
+            expect(find.byIcon(saved ? Icons.check_rounded : Icons.download_rounded), findsOneWidget, reason: why);
             final star = tester.getRect(find.byKey(const ValueKey('clipStar')));
             final export = tester.getRect(find.byKey(const ValueKey('clipExport')));
             final delete = tester.getRect(find.byKey(const ValueKey('clipDelete')));
-            expect(delete.size, const Size(44, 44), reason: why);
+            expect(delete.size, const Size(Rv.circle, Rv.circle), reason: why);
             expect(find.byIcon(Icons.delete_outline), findsOneWidget, reason: why);
             expect(find.byTooltip('Delete'), findsOneWidget, reason: why);
-            expect(star.height, 44, reason: why);
-            expect(export.left - star.right, 12, reason: why);
+            expect(star.height, Rv.circle, reason: why);
+            // Export beside Star, either way up
+            expect(export.left - star.right, Rv.gap, reason: why);
             // (sideways they're in the top row, not shrunk to fit: still 44 pt)
             expect(delete.right, lessThanOrEqualTo(w - 16 + 0.5), reason: why);
             if (saved) {
               final share = tester.getRect(find.byKey(const ValueKey('clipShare')));
-              expect(share.size, const Size(44, 44), reason: why);
+              expect(share.size, const Size(Rv.circle, Rv.circle), reason: why);
               expect(find.byTooltip('Share'), findsOneWidget, reason: why);
-              expect(delete.left - share.right, 12, reason: why);
+              expect(delete.left - share.right, Rv.gap, reason: why);
               expect(share.left, greaterThanOrEqualTo(export.right + 12), reason: why);
             } else {
               expect(find.byKey(const ValueKey('clipShare')), findsNothing, reason: why);
             }
             final legend = tester.getRect(find.ancestor(of: find.text('from before Record'), matching: find.byType(Wrap)));
             final scrubber = tester.getRect(find.byKey(const ValueKey('clipScrubber')));
-            expect(legend.top - scrubber.bottom, greaterThanOrEqualTo(12), reason: why);
+            // upright the legend is under the scrubber; sideways it's in the column beside it
+            if (h > w) expect(legend.top - scrubber.bottom, greaterThanOrEqualTo(12), reason: why);
             if (h > w) {
               // upright: the actions along the bottom, the legend well above them
               expect(delete.bottom, closeTo(h - 16, 0.5), reason: why);
@@ -277,7 +281,13 @@ void main() {
               expect(star.left, 16, reason: why);
               expect(delete.top - legend.bottom, greaterThanOrEqualTo(24), reason: why);
             } else {
-              expect(legend.bottom, lessThanOrEqualTo(h - 8 + 0.5), reason: why);
+              // sideways nothing scrolls: the legend, Export and the round buttons on the left; the video and its scrubber
+              // on the right, all on the screen
+              expect(find.byType(Scrollable), findsNothing, reason: why);
+              expect(scrubber.bottom, lessThanOrEqualTo(h + 0.5), reason: why);
+              expect(delete.bottom, lessThanOrEqualTo(h + 0.5), reason: why);
+              expect(scrubber.left, greaterThan(export.right), reason: why);
+              expect(export.top - legend.bottom, greaterThanOrEqualTo(12), reason: why);
             }
           }
         }
@@ -329,7 +339,7 @@ void main() {
       expect(find.byKey(const ValueKey('clipShare')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('clipStar')));
       await _io(tester);
-      expect(find.text('★ Starred'), findsOneWidget);
+      expect(find.byTooltip('Starred'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('clipBack')));
       await tester.pump();
       expect(find.byKey(const ValueKey('galleryView')), findsOneWidget);
@@ -348,7 +358,6 @@ void main() {
         home: Scaffold(
           body: ClipPlayer(
             clip: clip,
-            unit: 1,
             playback: (_) => playback,
             settings: AppSettings(),
             loadDriveData: (_) async => lines,
@@ -378,7 +387,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('clipOverlayToggle')));
       await tester.pump();
       expect(overlay, findsNothing);
-      expect(find.text('Camera only'), findsOneWidget);
+      expect(find.byTooltip('Camera only'), findsOneWidget);
       expect(find.byKey(const ValueKey('fakeVideo')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -388,14 +397,14 @@ void main() {
       await show(tester);
       await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_')).first);
       await _io(tester);
-      expect(find.text('⤓ Export'), findsOneWidget);
+      expect(find.text('Export'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('clipExport')));
       await _io(tester);
       await _io(tester);
       expect(find.byKey(const ValueKey('exportSheet')), findsNothing);  // nothing to choose
       expect(platform.calls.where((c) => c.startsWith('saveToVideos')).length, 1);
       expect(find.text('Saved to Videos › RiView'), findsOneWidget);
-      expect(find.text('⤓ In Videos ✓'), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('clipShare')));
       await _io(tester);
       expect(platform.calls.last, startsWith('shareVideo content://'));

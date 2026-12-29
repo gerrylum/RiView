@@ -21,7 +21,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' as ml;
-import 'package:opview/selfdrive/ui/shell/app_shell.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/nav/gps_glide.dart';
 import 'package:opview/services/nav/mapbox.dart';
@@ -29,7 +29,7 @@ import 'package:opview/services/nav/mapbox_style.dart';
 import 'package:opview/services/rivian/rivian_data.dart';
 
 const navRouteColor = Color(0xFF3D8BFF);
-const navPinColor = Color(0xFFFF4D4D);
+const navPinColor = Rv.red;
 
 /// where the map starts before any GPS fix: the middle of the US
 const _fallbackCenter = LatLng(39.8, -98.6);
@@ -72,7 +72,7 @@ const _routeSource = 'riview-route', _meSource = 'riview-me', _destSource = 'riv
 const _meImage = 'riview-me', _pinImage = 'riview-pin';
 // the Rivian's trip (Rivian Navigation Sync): its whole outline dotted, and its stops
 const _tripSource = 'riview-trip', _stopsSource = 'riview-stops', _chargerImage = 'riview-charger';
-const navChargerColor = Color(0xFFFFA463);
+const navChargerColor = Rv.orange;
 
 /// what about the Rivian's trip the map draws, to redraw only when that changes (rivianState comes every second)
 String _tripKey(RivianTrip? t) => t == null
@@ -94,14 +94,19 @@ Map<String, dynamic> _point(double lat, double lon, [Map<String, dynamic> props 
       ],
     };
 
-/// [icon] drawn into a PNG for MapLibre, [side] logical pixels square at 3 pixels each, on a
-/// [disc] when given
-Future<Uint8List> _iconPng(IconData icon, Color color, double side, double glyph, {Color? disc}) async {
+/// [icon] drawn into a PNG for MapLibre, [side] logical pixels square at 3 pixels each: as [_marker] draws it
+Future<Uint8List> _iconPng(IconData icon, Color color, double side, double glyph, {Color? disc, double? discSide, Color? halo, double ring = 0}) async {
   const scale = 3.0;
   final px = (side * scale).ceil().clamp(12, 600).toInt();
   final rec = ui.PictureRecorder();
   final canvas = Canvas(rec);
-  if (disc != null) canvas.drawCircle(Offset(px / 2, px / 2), px / 2, Paint()..color = disc);
+  final c = Offset(px / 2, px / 2);
+  if (halo != null) canvas.drawCircle(c, px / 2, Paint()..color = halo);
+  if (disc != null) {
+    final r = (discSide ?? side) * scale / 2;
+    canvas.drawCircle(c, r, Paint()..color = ring > 0 ? Colors.white : disc);
+    canvas.drawCircle(c, r - ring * scale, Paint()..color = disc);
+  }
   final tp = TextPainter(
     textDirection: TextDirection.ltr,
     text: TextSpan(
@@ -121,6 +126,27 @@ Future<Uint8List> _iconPng(IconData icon, Color color, double side, double glyph
     img.dispose();
   }
 }
+
+/// a round marker: [icon] on a [disc] of [discSide] with a white [ring], in a [halo] of [side]; as [_iconPng] draws it
+Widget _marker(Key key, IconData icon, Color color, double side, double glyph,
+        {required Color disc, required double discSide, Color? halo, double ring = 0}) =>
+    Container(
+      key: key,
+      width: side,
+      height: side,
+      alignment: Alignment.center,
+      decoration: halo == null ? null : BoxDecoration(color: halo, shape: BoxShape.circle),
+      child: Container(
+        width: discSide,
+        height: discSide,
+        decoration: BoxDecoration(
+          color: disc,
+          shape: BoxShape.circle,
+          border: ring > 0 ? Border.all(color: Colors.white, width: ring) : null,
+        ),
+        child: Icon(icon, color: color, size: glyph),
+      ),
+    );
 
 class NavMap extends StatefulWidget {
   final UIState uiState;
@@ -205,6 +231,16 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
   static const _zoomTime = Duration(milliseconds: 250);
 
   UIState get st => widget.uiState;
+
+  /// the markers' size multiplier: Rv.scale, or the mini map's own (small) unit
+  double get _k => widget.interactive ? Rv.scale(context) : widget.unit;
+
+  // the truck: a white arrow on a blue dot with a white ring, in a soft blue halo (Rivian's blue dot)
+  static const _halo = Color(0x404D9DFF);
+  Widget _meMarker(Key key) =>
+      _marker(key, Icons.navigation, Colors.white, Rv.circle * _k, Rv.iconSmall * _k, disc: Rv.blue, discSide: Rv.chip * _k, halo: _halo, ring: Rv.s2 * _k);
+  Widget _chargerMarker() => _marker(const ValueKey('navChargerStop'), Icons.bolt, Rv.bg, Rv.chip * _k, Rv.iconSmall * _k,
+      disc: navChargerColor, discSide: Rv.chip * _k, ring: Rv.s2 * _k);
 
   /// the vector map's zoom: half a level in from [NavMap.zoom]. MapLibre draws a vector map from
   /// the tiles of the whole zoom at or below the camera's, so at exactly 16 a camera wobbling a hair
@@ -382,7 +418,7 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
   Future<void> _styleLoaded() async {
     final m = _ml;
     if (m == null || !mounted) return;
-    final u = widget.unit;
+    final u = widget.unit, k = _k;
     _mlReady = false;
     // a newer style load (another style, another map) takes over from this one
     final run = ++_styleRuns;
@@ -406,9 +442,11 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
     try {
       // the truck turns with the map (pointing along the heading, so up while heading up); the pin
       // stays upright
-      await m.addImage(_meImage, await _iconPng(Icons.navigation, Colors.white, 64 * u, 36 * u, disc: const Color(0x553D8BFF)), false, 3);
-      await m.addImage(_pinImage, await _iconPng(Icons.location_on, navPinColor, 56 * u, 56 * u), false, 3);
-      await m.addImage(_chargerImage, await _iconPng(Icons.bolt, const Color(0xFF0B0C0D), 44 * u, 30 * u, disc: navChargerColor), false, 3);
+      await m.addImage(_meImage,
+          await _iconPng(Icons.navigation, Colors.white, Rv.circle * k, Rv.iconSmall * k, disc: Rv.blue, discSide: Rv.chip * k, halo: _halo, ring: Rv.s2 * k),
+          false, 3);
+      await m.addImage(_pinImage, await _iconPng(Icons.location_on, navPinColor, Rv.touch * k, Rv.touch * k), false, 3);
+      await m.addImage(_chargerImage, await _iconPng(Icons.bolt, Rv.bg, Rv.chip * k, Rv.iconSmall * k, disc: navChargerColor, ring: Rv.s2 * k), false, 3);
       await m.addGeoJsonSource(_tripSource, _noFeatures);
       await m.addGeoJsonSource(_stopsSource, _noFeatures);
       await m.addGeoJsonSource(_routeSource, _noFeatures);
@@ -729,17 +767,12 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
     final route = [for (final (lat, lon) in st.navRoute) LatLng(lat, lon)];
     // a short map (a phone held upright, while searching): only Recentre, as in Apple Maps;
     // pinching zooms
-    return LayoutBuilder(
-        builder: (context, c) {
-      final phone = isPhoneScreen(MediaQuery.sizeOf(context));
-      return _stack(u, me, dest, route, short: c.maxHeight < 300, land: c.maxWidth > c.maxHeight && phone, phone: phone);
-    });
+    return LayoutBuilder(builder: (context, c) => _stack(u, me, dest, route, short: c.maxHeight < 300));
   }
 
-  Widget _stack(double u, LatLng? me, LatLng? dest, List<LatLng> route, {required bool short, required bool land, required bool phone}) {
-    // the mockup's size scaled by `unit` on a head unit, fixed iOS points on a phone
-    double s(double mockup, double onPhone) => phone ? onPhone : mockup * u;
+  Widget _stack(double u, LatLng? me, LatLng? dest, List<LatLng> route, {required bool short}) {
     final vector = _vector(context);
+    final k = _k;
     final trip = st.rivian?.trip;
     if (!vector && _ml != null) {
       // back to the raster map (the style failed): the MapLibre map is gone
@@ -791,40 +824,32 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
               for (final stop in trip?.ahead ?? const <RivianStop>[])
                 Marker(
                   point: LatLng(stop.lat, stop.lon),
-                  width: 44 * u,
-                  height: (stop.charger ? 44.0 : 56.0) * u,
+                  width: (stop.charger ? Rv.chip : Rv.touch) * k,
+                  height: (stop.charger ? Rv.chip : Rv.touch) * k,
                   alignment: stop.charger ? Alignment.center : Alignment.topCenter,
                   rotate: true,
                   child: stop.charger
-                      ? Container(
-                          key: const ValueKey('navChargerStop'),
-                          decoration: const BoxDecoration(color: navChargerColor, shape: BoxShape.circle),
-                          child: Icon(Icons.bolt, color: const Color(0xFF0B0C0D), size: 30 * u),
-                        )
-                      : Icon(Icons.location_on, key: const ValueKey('navRivianStop'), color: navPinColor, size: 56 * u),
+                      ? _chargerMarker()
+                      : Icon(Icons.location_on, key: const ValueKey('navRivianStop'), color: navPinColor, size: Rv.touch * k),
                 ),
               if (dest != null && trip == null)
                 Marker(
                   point: dest,
-                  width: 44 * u,
-                  height: 56 * u,
+                  width: Rv.touch * k,
+                  height: Rv.touch * k,
                   alignment: Alignment.topCenter,
                   rotate: true,  // the pin stays upright as the map turns
-                  child: Icon(Icons.location_on, key: const ValueKey('navPin'), color: navPinColor, size: 56 * u),
+                  child: Icon(Icons.location_on, key: const ValueKey('navPin'), color: navPinColor, size: Rv.touch * k),
                 ),
               if (me != null)
                 Marker(
                   point: me,
-                  width: 64 * u,
-                  height: 64 * u,
+                  width: Rv.circle * k,
+                  height: Rv.circle * k,
                   child: Transform.rotate(
                     // turns with the map; pointing along the heading it ends up pointing up while heading up
                     angle: st.gpsBearing * pi / 180,
-                    child: Container(
-                      key: const ValueKey('navMe'),
-                      decoration: const BoxDecoration(color: Color(0x553D8BFF), shape: BoxShape.circle),
-                      child: Icon(Icons.navigation, color: Colors.white, size: 36 * u),
-                    ),
+                    child: _meMarker(const ValueKey('navMe')),
                   ),
                 ),
             ]),
@@ -835,15 +860,7 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
       // under it frame by frame, so the two never part (2026-12-22)
       if (vector && _follow && me != null && _style != null)
         IgnorePointer(
-          child: Center(
-            child: Container(
-              key: const ValueKey('navMeFollow'),
-              width: 64 * u,
-              height: 64 * u,
-              decoration: const BoxDecoration(color: Color(0x553D8BFF), shape: BoxShape.circle),
-              child: Icon(Icons.navigation, color: Colors.white, size: 36 * u),
-            ),
-          ),
+          child: Center(child: _meMarker(const ValueKey('navMeFollow'))),
         ),
       // Mapbox and OpenStreetMap must be credited on the map
       Positioned(
@@ -855,72 +872,70 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
         Center(
           child: Padding(
             // clear of the buttons down the right
-            padding: EdgeInsets.symmetric(horizontal: max(72 * u, 44) + 32),
+            padding: EdgeInsets.symmetric(horizontal: (Rv.circle + Rv.s12 + Rv.s16) * k),
             child: Text(
               'No map: add a Mapbox token in Settings › Navigation',
               key: const ValueKey('navNoKey'),
               textAlign: TextAlign.center,
-              style: TextStyle(color: const Color(0x99FFFFFF), fontSize: s(20, 15)),
+              style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 15 * k),
             ),
           ),
         ),
       if (me == null)
         Positioned(
-          top: s(12, 12),
-          right: s(12, 12),
+          top: Rv.s12 * k,
+          right: Rv.s12 * k,
           child: Container(
             key: const ValueKey('navNoGps'),
-            padding: EdgeInsets.symmetric(horizontal: s(14, 12), vertical: s(8, 6)),
-            decoration: BoxDecoration(color: const Color(0xCC16171A), borderRadius: BorderRadius.circular(s(10, 8))),
-            child: Text('Waiting for the comma\'s GPS', style: TextStyle(color: Colors.white70, fontSize: s(18, 13))),
+            padding: EdgeInsets.symmetric(horizontal: Rv.s12 * k, vertical: Rv.s8 * k),
+            decoration: BoxDecoration(
+                color: const Color(0xE6000000), borderRadius: BorderRadius.circular(Rv.rPill), border: Border.all(color: const Color(0x29FFFFFF))),
+            child: Text('Waiting for the comma\'s GPS', style: TextStyle(color: Rv.text2, fontSize: 13 * k)),
           ),
         ),
       if (widget.interactive)
         Positioned(
-          right: land ? 16 : (short ? 12 : 20 * u),
-          bottom: land ? 16 : (short ? 28 : 40 * u),
+          // down the right, clear of the panel on the left and of the credit line under them
+          right: Rv.s12 * k,
+          bottom: (short ? Rv.s20 : Rv.s32) * k,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             // Night/Day: on the night map a sun and Day, on the day map a moon and Night; a wider
             // gap so it is not hit while zooming
             if (widget.onToggleStyle != null && !short) ...[
-              _button(widget.light ? Icons.dark_mode : Icons.light_mode, widget.onToggleStyle!, 'navMapStyle', phone,
+              _button(widget.light ? Icons.dark_mode : Icons.light_mode, widget.onToggleStyle!, 'navMapStyle',
                   label: widget.light ? 'Night' : 'Day'),
-              SizedBox(height: s(18, 12)),
+              SizedBox(height: Rv.s16 * k),
             ],
             if (!short) ...[
-              _button(Icons.add, () => zoomBy(1), 'navZoomIn', phone),
-              SizedBox(height: s(12, 8)),
-              _button(Icons.remove, () => zoomBy(-1), 'navZoomOut', phone),
-              SizedBox(height: s(12, 8)),
+              _button(Icons.add, () => zoomBy(1), 'navZoomIn'),
+              SizedBox(height: Rv.s8 * k),
+              _button(Icons.remove, () => zoomBy(-1), 'navZoomOut'),
+              SizedBox(height: Rv.s16 * k),
             ],
-            _button(following ? Icons.navigation : Icons.my_location, recentre, 'navRecentre', phone),
+            _button(following ? Icons.navigation : Icons.my_location, recentre, 'navRecentre'),
           ]),
         ),
     ]);
   }
 
-  Widget _button(IconData icon, VoidCallback onTap, String key, bool phone, {String? label}) {
-    final u = widget.unit;
-    // a phone: Apple Maps' 48 pt; never under the 44 pt a finger needs
-    final side = phone ? 48.0 : max(72 * u, 44.0);
-    final iconSize = phone ? 24.0 : max(38 * u, 24.0);
-    // light buttons on the day map, dark on the night one
-    final fg = widget.light ? const Color(0xFF1B1D20) : Colors.white;
+  /// a Rivian map button: a near-black circle with a faint edge and a white icon, on the day map as on the night one
+  Widget _button(IconData icon, VoidCallback onTap, String key, {String? label}) {
+    final k = Rv.scale(context);
     return Material(
-      color: widget.light ? const Color(0xF2F4F5F7) : const Color(0xE616171A),
-      borderRadius: BorderRadius.circular(16 * u),
+      color: const Color(0xE6000000),
+      shape: const CircleBorder(side: BorderSide(color: Color(0x29FFFFFF))),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: ValueKey(key),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16 * u),
-        child: SizedBox(
-          width: side,
-          height: side,
+        child: SizedBox.square(
+          dimension: Rv.circle * k,
           child: label == null
-              ? Icon(icon, color: fg, size: iconSize)
+              ? Icon(icon, color: Rv.text, size: Rv.icon * k)
               : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(icon, color: fg, size: iconSize * 0.75),
-                  Text(label, style: TextStyle(color: fg, fontSize: phone ? 11 : max(14 * u, 10), fontWeight: FontWeight.w600, height: 1.1)),
+                  Icon(icon, color: Rv.text, size: Rv.iconSmall * k),
+                  SizedBox(height: Rv.s2 * k),
+                  Text(label, style: Rv.label.copyWith(color: Rv.text, fontSize: 10 * k, letterSpacing: 0.2)),
                 ]),
         ),
       ),

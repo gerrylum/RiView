@@ -11,6 +11,7 @@ import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart';
 import 'package:opview/selfdrive/ui/onroad/model_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/top_row.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
+import 'package:opview/selfdrive/ui/style/rv.dart';
 
 /// window height that one PiP unit is a hundredth of
 const pipRefHeight = 100.0;
@@ -45,6 +46,8 @@ class PipLayout extends StatelessWidget {
       final frame = frameFor(w, h);
       final border = 2.5 * u;
       final pad = border + 3 * u;
+      // the app's box corner, as Details' window clips it (details_view.dart)
+      final radius = Rv.rCard * Rv.scale(context);
 
       final lead = st.activeLead;
       final showLead = st.isConnected && lead != null && enhancedShowsLead(st.status);
@@ -57,6 +60,7 @@ class PipLayout extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           videoBuilder(frame),
+          IgnorePointer(child: CustomPaint(painter: CornerMask(radius))),
           if (st.isConnected)
             RepaintBoundary(
               child: CustomPaint(
@@ -177,6 +181,7 @@ class PipLayout extends StatelessWidget {
             child: DecoratedBox(
               key: const ValueKey('pipBorder'),
               decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
                 border: Border.all(color: enhancedBorderColor(st.status), width: border),
               ),
             ),

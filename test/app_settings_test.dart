@@ -229,8 +229,8 @@ void main() {
         expect(find.byKey(ValueKey('section_${s.name}')), findsOneWidget);
       }
       expect(find.byKey(const ValueKey('section_speedLimit')), findsOneWidget);
-      expect(find.text('SPEED LIMIT SIGN'), findsOneWidget);
-      expect(find.text('BRIGHTNESS'), findsNothing);
+      expect(find.text('Auto shows it once the comma has a limit'), findsOneWidget);
+      expect(find.text('Brightness'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

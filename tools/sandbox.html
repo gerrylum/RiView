@@ -6,41 +6,87 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RiView sandbox</title>
 <style>
-  :root { color-scheme: dark; font: 14px system-ui, sans-serif; }
-  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #1a1b1e; color: #ddd; }
-  header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 14px; background: #0e0f10; border-bottom: 1px solid #2a2c30; }
-  header button, header input { background: #2a2c30; color: #fff; border: 1px solid #34363a; border-radius: 999px; padding: 6px 14px; font: inherit; cursor: pointer; }
-  header button[aria-pressed="true"] { background: #3adb6d; color: #0e0f10; border-color: #3adb6d; font-weight: 600; }
-  header input { cursor: text; width: 260px; }
-  #info { margin-left: auto; color: #8c8e92; font-variant-numeric: tabular-nums; }
-  main { flex: 1; display: grid; place-items: center; overflow: hidden; }
-  #device { background: #000; border: 10px solid #000; border-radius: 28px; box-shadow: 0 0 0 2px #3a3c40, 0 20px 60px #0008; transform-origin: center; }
-  #device.headunit { border-radius: 10px; border-width: 18px; }
-  iframe { display: block; border: 0; background: #0e0f10; border-radius: 18px; }
+  :root { color-scheme: dark; font: 14px/1.3 system-ui, -apple-system, sans-serif; --bg: #141517; --bar: #0e0f10; --line: #26282c;
+          --field: #1d1f22; --text: #f2f2f2; --dim: #8c8e92; --green: #3adb6d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+  header { display: flex; gap: 12px 16px; align-items: flex-end; flex-wrap: wrap; padding: 12px 16px; background: var(--bar);
+           border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; margin-right: 8px; align-self: center; }
+  .brand i { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+  label.group { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--dim); min-width: 0; }
+  select, input { appearance: none; -webkit-appearance: none; height: 36px; border-radius: 10px; border: 1px solid var(--line);
+                  background-color: var(--field); color: var(--text); font: inherit; font-size: 14px; letter-spacing: 0; text-transform: none; }
+  select { min-width: 190px; padding: 0 34px 0 12px; cursor: pointer;
+           background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238c8e92' stroke-width='2'/%3E%3C/svg%3E");
+           background-repeat: no-repeat; background-position: right 12px center; }
+  select:invalid { color: var(--dim); }
+  label.group.active { color: var(--green); }
+  label.group.active select { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
+  .tools { display: flex; gap: 8px; margin-left: auto; align-items: flex-end; }
+  input { width: 250px; padding: 0 12px; color: var(--dim); }
+  input:focus, select:focus-visible, button:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; color: var(--text); }
+  button { height: 36px; min-width: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field);
+           color: var(--text); font: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  button:hover, select:hover { border-color: #3a3c40; }
+  button svg { width: 16px; height: 16px; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+         overflow: hidden; padding: 20px; }
+  #stage { flex: 1; min-height: 0; width: 100%; position: relative; }
+  #device { position: absolute; left: 50%; top: 50%; background: #000; border: 10px solid #000; border-radius: 30px;
+            box-shadow: 0 0 0 2px #34363a, 0 24px 70px #000a; transform-origin: center; }
+  #device.headunit { border-radius: 12px; border-width: 18px; }
+  iframe { display: block; border: 0; background: var(--bar); border-radius: 20px; }
   #device.headunit iframe { border-radius: 4px; }
+  #caption { text-align: center; }
+  #caption b { font-size: 15px; }
+  #size { color: var(--dim); font-variant-numeric: tabular-nums; margin-left: 8px; }
+  #note { color: var(--dim); font-size: 12px; margin-top: 3px; max-width: 640px; }
+  @media (max-width: 760px) {
+    header { gap: 10px 8px; padding: 10px 12px; }
+    .brand { width: 100%; }
+    label.group { flex: 1 1 0; }
+    select { min-width: 0; width: 100%; padding-right: 28px; background-position: right 9px center; }
+    .tools { width: 100%; margin-left: 0; }
+    input { flex: 1; width: auto; min-width: 0; }
+    main { padding: 12px; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <span id="presets"></span>
-  <button id="rotate" title="Turn (R)">⟳ Rotate</button>
-  <button id="reload" title="Reload the app">Reload</button>
-  <input id="url" aria-label="RiView URL" value="https://comma-8e060be6.local:5443/">
-  <span id="info"></span>
+  <div class="brand"><i></i>RiView sandbox</div>
+  <label class="group" data-kind="headunit">Head unit<select required></select></label>
+  <label class="group" data-kind="android">Android<select required></select></label>
+  <label class="group" data-kind="iphone">iPhone<select required></select></label>
+  <div class="tools">
+    <button id="rotate" title="Rotate (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="13" height="13" rx="2"/><path d="M12 3h3a6 6 0 0 1 6 6v3"/><path d="M18 9l3 3 3-3"/></svg>Rotate</button>
+    <button id="reload" title="Reload the app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg>Reload</button>
+    <input id="url" aria-label="RiView URL" title="The app's address" value="https://comma-8e060be6.local:5443/">
+  </div>
 </header>
-<main><div id="device"><iframe id="app" title="RiView"></iframe></div></main>
+<main>
+  <div id="stage"><div id="device"><iframe id="app" title="RiView"></iframe></div></div>
+  <div id="caption"><b id="name"></b><span id="size"></span><div id="note"></div></div>
+</main>
 <script>
-// logical sizes, held upright (width < height) except head units, which sit sideways
+// logical sizes (CSS px), held upright (width < height) except head units, which sit sideways; each note says where
+// the size comes from. Phones: the whole screen, as a Home Screen app gets it. kind: the dropdown it is in
 const presets = [
-  { name: 'Rivian (EVPlay)', w: 1024, h: 600, headunit: true, note: 'as EVPlay draws it on the 15.6" centre display (from the photos)' },
-  { name: 'Rivian 1080p', w: 1920, h: 1080, headunit: true, note: 'the 15.6" panel at full resolution, 1:1' },
-  { name: 'Fold 8 open', w: 704, h: 933 },
-  { name: 'Fold 8 closed', w: 411, h: 960, note: 'cover screen, estimated from the Fold 7' },
-  { name: 'iPhone Duo open', w: 669, h: 951 },
-  { name: 'iPhone Duo closed', w: 382, h: 830 },
-  { name: 'iPhone 16 Plus', w: 430, h: 932 },
+  { name: 'Rivian (EVPlay)', w: 1024, h: 600, kind: 'headunit', note: 'EVPlay on the 15.6" centre display, from photos: unconfirmed (EVPlay\'s resolution is adjustable; measure with viewport.html)' },
+  { name: 'Rivian 720p', w: 1280, h: 720, kind: 'headunit', note: 'a 1080p panel at Android\'s usual head-unit density (240 dpi): inferred, unconfirmed' },
+  { name: 'Rivian 1080p', w: 1920, h: 1080, kind: 'headunit', note: 'the 15.6" centre display at 1920×1080, 1:1: the usual 16:9 panel, its resolution unpublished' },
+  { kind: 'android', name: 'Galaxy Z Fold8 open', w: 704, h: 933, note: 'Galaxy Z Fold8 main screen: 1848×2448 px (Samsung, 4:3) at 2.625×' },
+  { kind: 'android', name: 'Galaxy Z Fold8 closed', w: 475, h: 751, note: 'Galaxy Z Fold8 cover screen: 1248×1972 px (Samsung, 10:16) at 2.625×' },
+  { kind: 'android', name: 'Galaxy Z Fold8 Ultra open', w: 859, h: 954, note: 'Galaxy Z Fold8 Ultra main screen: 2256×2504 px (Samsung) at 2.625×' },
+  { kind: 'android', name: 'Galaxy Z Fold8 Ultra closed', w: 411, h: 960, note: 'Galaxy Z Fold8 Ultra cover screen: 1080×2520 px (Samsung, 21:9) at 2.625×' },
+  { kind: 'iphone', name: 'iPhone Duo open', w: 669, h: 951, note: 'iPhone Duo inner screen: 669×951 pt (1878×2670 px, Apple)' },
+  { kind: 'iphone', name: 'iPhone Duo closed', w: 466, h: 678, note: 'iPhone Duo outer screen: 466×678 pt (1398×2034 px at 3×, Apple); Safari itself shows 382 wide' },
+  { kind: 'iphone', name: 'iPhone 16 Plus', w: 430, h: 932, note: 'iPhone 14 Pro Max, 15 Plus, 15 Pro Max, 16 Plus: 430×932 pt at 3× (Apple)' },
+  { kind: 'iphone', name: 'iPhone 17 Pro Max', w: 440, h: 956, note: 'iPhone 16, 17, 18 Pro Max: 440×956 pt at 3× (Apple)' },
 ];
 const $ = (id) => document.getElementById(id);
 const saved = JSON.parse(localStorage.getItem('riviewSandbox') || '{}');
@@ -50,35 +96,51 @@ let turned = saved.turned ?? false;
 if (location.protocol.startsWith('http')) $('url').value = location.origin + '/';
 if (saved.url) $('url').value = saved.url;
 
-for (const p of presets) {
-  const b = document.createElement('button');
-  b.textContent = p.name;
-  b.title = p.note ?? `${p.w}×${p.h}`;
+// one dropdown a kind: head units list their size. The dropdown not in use shows its label only, so any pick switches
+const groups = [...document.querySelectorAll('label.group')];
+for (const g of groups) {
+  const select = g.querySelector('select');
+  select.append(new Option('Choose…', ''));
+  select.options[0].disabled = true;
+  for (const p of presets.filter((p) => p.kind === g.dataset.kind)) {
+    select.append(new Option(p.kind === 'headunit' ? `${p.name} · ${p.w} × ${p.h}` : p.name, p.name));
+  }
   // a head unit and a phone are told apart at load (the address): switching between them reloads the app
-  b.onclick = () => { const was = !!current.headunit; current = p; turned = false; layout(); if (was !== !!p.headunit) load(); };
-  p.button = b;
-  $('presets').append(b);
+  select.onchange = () => {
+    const was = current.kind === 'headunit';
+    current = presets.find((p) => p.name === select.value);
+    turned = false;
+    layout();
+    if (was !== (current.kind === 'headunit')) load();
+  };
 }
 
 function layout() {
   const [w, h] = turned ? [current.h, current.w] : [current.w, current.h];
-  const app = $('app'), device = $('device');
+  const app = $('app'), device = $('device'), stage = $('stage');
+  const headunit = current.kind === 'headunit';
   app.style.width = w + 'px';
   app.style.height = h + 'px';
-  device.classList.toggle('headunit', !!current.headunit);
+  device.classList.toggle('headunit', headunit);
   // the whole device shrunk to fit the window; the app still sees its real size
-  const pad = 40, frame = current.headunit ? 36 : 20, main = document.querySelector('main');
-  const k = Math.min(1, (main.clientWidth - pad) / (w + frame), (main.clientHeight - pad) / (h + frame));
-  device.style.transform = `scale(${k})`;
-  for (const p of presets) p.button.setAttribute('aria-pressed', p === current);
-  $('info').textContent = `${w} × ${h} · shown at ${Math.round(k * 100)}%`;
+  const frame = headunit ? 36 : 20;
+  const k = Math.min(1, stage.clientWidth / (w + frame), stage.clientHeight / (h + frame));
+  device.style.transform = `translate(-50%, -50%) scale(${k})`;
+  for (const g of groups) {
+    const on = g.dataset.kind === current.kind;
+    g.classList.toggle('active', on);
+    g.querySelector('select').value = on ? current.name : '';
+  }
+  $('name').textContent = current.name;
+  $('size').textContent = `${w} × ${h} · ${Math.round(k * 100)}%`;
+  $('note').textContent = current.note ?? '';
   localStorage.setItem('riviewSandbox', JSON.stringify({ preset: current.name, turned, url: $('url').value }));
 }
 
 // the app is told what this frame is, not left to read the browser's own: on an iPhone every frame would be a phone
 function load() {
   const u = new URL($('url').value);
-  u.searchParams.set('device', current.headunit ? 'headunit' : 'phone');
+  u.searchParams.set('device', current.kind === 'headunit' ? 'headunit' : 'phone');
   $('app').src = u.href;
 }
 $('rotate').onclick = () => { turned = !turned; layout(); };

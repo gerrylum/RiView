@@ -480,7 +480,8 @@ class UIState extends ChangeNotifier {
     memoryUsagePercent = (data['memoryUsagePercent'] as num?)?.toInt() ?? memoryUsagePercent;
     freeSpacePercent = (data['freeSpacePercent'] as num?)?.toDouble() ?? freeSpacePercent;
     networkStrength = data['networkStrength'] as String? ?? 'unknown';
-    powerDrawW = (data['powerDrawW'] as num?)?.toDouble() ?? powerDrawW;
+    // the comma's draw; null (or 0, from a comma four before 2026-12-29) when nothing measures it
+    powerDrawW = (data['powerDrawW'] as num?)?.toDouble() ?? 0.0;
     // no notify — picked up on next modelV2
   }
 

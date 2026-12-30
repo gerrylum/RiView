@@ -83,6 +83,14 @@ void main() {
     // nothing from the comma yet: dashes, not zeros
     final none = statusBarFigures(UIState());
     expect(none.take(4).every((e) => e.$2 == '–'), isTrue);
+    // a comma four measures no power draw: a dash, not 0.0 W; the comma's supply figure when it sends one
+    final st = _withDevice();
+    st.applyDeviceState({'deviceType': 'mici', 'powerDrawW': null});
+    expect(statusBarFigures(st)[3].$2, '–');
+    st.applyDeviceState({'deviceType': 'mici', 'powerDrawW': 0.0});
+    expect(statusBarFigures(st)[3].$2, '–');
+    st.applyDeviceState({'deviceType': 'mici', 'powerDrawW': 9.0});
+    expect(statusBarFigures(st)[3].$2, '9.0 W');
   });
 
   group('screen', () {

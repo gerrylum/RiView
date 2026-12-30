@@ -38,7 +38,8 @@ List<(String, String, Color)> statusBarFigures(UIState st) {
     ('CPU', seen ? '${st.cpuTempC.round()}°C' : _noValue, Rv.text),
     ('MEM', seen ? '${st.memoryUsagePercent}%' : _noValue, Rv.text),
     ('DISK', seen ? '${(100 - st.freeSpacePercent).round()}%' : _noValue, Rv.text),
-    ('POWER', seen ? '${st.powerDrawW.toStringAsFixed(1)} W' : _noValue, Rv.text),
+    // a comma four doesn't measure its own draw: the comma sends its supply instead, and nothing at all reads –
+    ('POWER', seen && st.powerDrawW > 0 ? '${st.powerDrawW.toStringAsFixed(1)} W' : _noValue, Rv.text),
     ('CALIB', calibrated ? '100%' : (st.calPerc > 0 ? '${st.calPerc}%' : _noValue), calibrated ? _good : _warn),
     ('GEAR', formatGear(st.gearShifter), Rv.text),
   ];

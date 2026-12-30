@@ -27,7 +27,6 @@ import 'dart:math' show max, min;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/selfdrive/ui/navigate/nav_map.dart';
-import 'package:opview/selfdrive/ui/shell/app_shell.dart';
 import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
@@ -51,7 +50,6 @@ const navPlanningPatience = Duration(seconds: 20);
 class NavigateView extends StatefulWidget {
   final UIState uiState;
   final AppSettings settings;
-  final double unit;
   final SendDestination send;
 
   /// back to the driving view
@@ -79,7 +77,6 @@ class NavigateView extends StatefulWidget {
     super.key,
     required this.uiState,
     required this.settings,
-    required this.unit,
     required this.send,
     required this.onClose,
     this.search,
@@ -130,15 +127,20 @@ class _NavigateViewState extends State<NavigateView> {
   Place? _waitingToSend;
 
   UIState get st => widget.uiState;
-  double get u => widget.unit;
 
   /// taller than wide: the map above, the search or the route's card in a sheet under it (set in build)
   bool _upright = false;
-  bool get _phone => isPhoneScreen(MediaQuery.sizeOf(context));
+
+  /// the page's top on the screen, from the last frame (for the keyboard's overlap)
+  double _pageTop = 0;
 
   /// Rv.scale for this screen, and the page's height (set in build)
   double k = 1;
   double _areaH = 0;
+
+  /// a page too short for a card floating over the map with room to spare (a phone held sideways): the notice
+  /// covers the map, a route's Rivian trip goes in a second column, and the trip shows fewer stops
+  bool get _short => _areaH < 1.5 * Rv.cardMin * k;
 
   /// the upright map keeps its place (and its view) between searching and a route
   final _uprightMap = GlobalKey();
@@ -367,11 +369,24 @@ class _NavigateViewState extends State<NavigateView> {
 
   // -- layout --
 
-  /// the floating card's width, and its two columns' on a sideways phone
-  static const _cardW = 360.0, _colA = 250.0, _colB = 280.0;
+  /// the widest the floating card grows on a big screen
+  static const _cardMax = 520.0;
 
   /// a list card's height (results, recent places)
-  static const _rowH = 64.0;
+  static const _rowH = Rv.listRow;
+
+  /// [text]'s size in [style], wrapped at [width]
+  Size _textSize(String text, TextStyle style, [double width = double.infinity]) {
+    // the app's font under [style], as a Text here would lay it out
+    final p = TextPainter(text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context))
+      ..layout(maxWidth: width);
+    final size = p.size;
+    p.dispose();
+    return size;
+  }
+
+  /// a floating card's shadow
+  List<BoxShadow> get _shadow => [BoxShadow(color: const Color(0x66000000), blurRadius: Rv.s24 * k, offset: Offset(0, Rv.s8 * k))];
 
   @override
   Widget build(BuildContext context) {
@@ -393,10 +408,10 @@ class _NavigateViewState extends State<NavigateView> {
       return _noKeyCard();
     }
 
-    NavMap map({Key? key}) => NavMap(
+    NavMap map({Key? key, EdgeInsets obscured = EdgeInsets.zero}) => NavMap(
           key: key,
+          obscured: obscured,
           uiState: st,
-          unit: u,
           destination: picked == null ? null : (picked.lat, picked.lon),
           overview: showRoute && picked != null,
           mapKey: widget.tiles ? _key : null,
@@ -405,8 +420,15 @@ class _NavigateViewState extends State<NavigateView> {
         );
 
     return LayoutBuilder(builder: (context, c) {
-      // Navigate starts at the top of the screen, so this much of it shows above the keyboard
-      final above = (MediaQuery.sizeOf(context).height - keyboard).clamp(0.0, c.maxHeight).toDouble();
+      // this much of the page shows above the keyboard; the page's top on the screen is read after each frame (it
+      // can't be read during layout, and doesn't move as the keyboard comes), 0 until then
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final box = context.mounted ? context.findRenderObject() as RenderBox? : null;
+        if (box == null || !box.hasSize) return;
+        final top = box.localToGlobal(Offset.zero).dy;
+        if (top != _pageTop) setState(() => _pageTop = top);
+      });
+      final above = (MediaQuery.sizeOf(context).height - keyboard - _pageTop).clamp(0.0, c.maxHeight).toDouble();
       final upright = c.maxHeight > c.maxWidth;
       // turned with the field focused but no keyboard (focused on open): let it go, or iOS Safari scrolls the whole
       // page after the hidden input it keeps for the field, and the app is left off the screen
@@ -421,71 +443,72 @@ class _NavigateViewState extends State<NavigateView> {
         if (noKey) {
           return Padding(
             key: const ValueKey('navigateView'),
-            padding: const EdgeInsets.fromLTRB(Rv.edge, Rv.s8, Rv.edge, Rv.edge),
+            padding: EdgeInsets.fromLTRB(edge, Rv.gap * k, edge, edge),
             child: _noKeyCard(full: true),
           );
         }
-        // on the page's 16 pt margins like every other page: the map a rounded card. Searching, it fills the page
+        // on the page's margins like every other page: the map a rounded card. Searching, it fills the page
         // with the search floating at its top (_floatingSearch); picked or routing, the route's card is under it
-        final mapCard = ClipRRect(borderRadius: BorderRadius.circular(Rv.rCard), child: map(key: _uprightMap));
+        final inset = Rv.s12 * k;
+        final mapCard = ClipRRect(
+          borderRadius: BorderRadius.circular(Rv.rCard * k),
+          // searching, the pill covers the map's top
+          child: map(key: _uprightMap, obscured: searching ? EdgeInsets.only(top: inset + Rv.field * k) : EdgeInsets.zero),
+        );
         return Padding(
           key: const ValueKey('navigateView'),
-          padding: const EdgeInsets.fromLTRB(Rv.edge, Rv.s8, Rv.edge, Rv.gap),
+          padding: EdgeInsets.fromLTRB(edge, Rv.gap * k, edge, Rv.gap * k),
           child: searching
               ? Stack(children: [
                   Positioned.fill(child: mapCard),
                   // clear of the map's buttons (four circles) down the bottom right
-                  Positioned(left: Rv.s12, top: Rv.s12, right: Rv.s12, bottom: 4 * Rv.circle + Rv.s40 + Rv.s32, child: _floatingSearch()),
+                  Positioned(left: inset, top: inset, right: inset, bottom: (4 * Rv.circle + Rv.s40 + Rv.s32) * k, child: _floatingSearch()),
                 ])
               : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Expanded(child: mapCard),
-                  const SizedBox(height: Rv.gap),
-                  // as tall as it needs; on a short phone (an iPhone SE) it shrinks whole, leaving the map 96 pt
+                  SizedBox(height: Rv.gap * k),
+                  // as tall as it needs; on a short phone (an iPhone SE) it shrinks whole, leaving the map a quarter
                   ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: max(0.0, c.maxHeight - Rv.s8 - 2 * Rv.gap - 96)),
+                    constraints: BoxConstraints(maxHeight: max(0.0, c.maxHeight - 3 * Rv.gap * k - max(Rv.circle * k * 2, c.maxHeight * 0.25))),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.topCenter,
-                      child: SizedBox(width: c.maxWidth - 2 * Rv.edge, child: panelNow()),
+                      child: SizedBox(width: c.maxWidth - 2 * edge, child: panelNow()),
                     ),
                   ),
                 ]),
         );
       }
-      final phoneNoKey = _phone && noKey;
+      final coverNoKey = _short && noKey;
       final avail = Size(c.maxWidth - 2 * edge, c.maxHeight - 2 * edge);
       // a route on a sideways phone: its Rivian trip in a second column, so the card fits the short page
       final twoColumns = _twoColumns(showRoute);
-      final w = min((twoColumns ? _colA + _colB + Rv.cardPad * 3 : _cardW) * k, avail.width * (twoColumns ? 0.85 : 0.6));
+      final w = twoColumns
+          ? min(2 * Rv.cardMin * k, avail.width * 0.85)
+          : min((avail.width * 0.36).clamp(Rv.cardMin * k, _cardMax * k), avail.width * 0.6);
       return Container(
         key: const ValueKey('navigateView'),
         color: Rv.bg,
         child: Stack(fit: StackFit.expand, children: [
-          map(),
+          // the card floats over the map's left; typing or the no-token notice cover all of it
+          map(obscured: typing || coverNoKey ? EdgeInsets.zero : EdgeInsets.only(left: edge + w + edge)),
           if (typing) ...[
             const ColoredBox(color: Color(0xD90E0F10)),
             Positioned(left: edge, top: edge, right: edge, height: (above - 2 * edge).clamp(0.0, above).toDouble(), child: _wideSearch()),
-          ] else if (phoneNoKey)
+          ] else if (coverNoKey)
             // nothing to show without a token: on a phone the notice covers the whole map, as it does upright
             Positioned.fill(child: _noKeyCard(full: true))
           else if (searching)
             // as upright: the search pill, the places under it, the list in its own card under those
             Positioned(left: edge, top: edge, bottom: edge, width: w, child: _floatingSearch())
           else
-            // as tall as it needs; a short screen shrinks it whole rather than cut it off
+            // as tall as it needs; taller than a short screen, it scrolls inside rather than shrink its buttons
             Positioned(
               left: edge,
               top: edge,
               bottom: edge,
               width: w,
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.topLeft,
-                  child: SizedBox(width: w, child: panelNow()),
-                ),
-              ),
+              child: Align(alignment: Alignment.topLeft, child: SingleChildScrollView(child: panelNow())),
             ),
         ]),
       );
@@ -494,24 +517,24 @@ class _NavigateViewState extends State<NavigateView> {
 
   /// a route on a sideways phone, with a Rivian trip or its hint to show beside it
   bool _twoColumns(bool showRoute) =>
-      showRoute && !_upright && _phone && (st.rivian?.trip != null || st.brand == 'rivian');
+      showRoute && !_upright && _short && (st.rivian?.trip != null || st.brand == 'rivian');
 
   /// k times [s]'s size
   TextStyle _t(TextStyle s, {Color? color, FontWeight? weight}) =>
       s.copyWith(fontSize: s.fontSize! * k, color: color, fontWeight: weight);
 
-  /// a caption: a stop's detail, a footnote (Rv has no 13 pt style)
-  static const _caption = TextStyle(color: Rv.text2, fontSize: 13, height: 1.3);
+  /// a caption: a stop's detail, a footnote
+  static const _caption = Rv.caption;
 
   /// the page's surface: upright a sheet with round top corners, else a card floating over the map
   Widget _surface(String key, Widget child) {
     if (_upright) {
-      return Container(key: ValueKey(key), padding: const EdgeInsets.all(Rv.cardPad), decoration: Rv.cardBox(1, Rv.around(Rv.cardPad)), child: child);
+      return Container(key: ValueKey(key), padding: EdgeInsets.all(Rv.cardPad * k), decoration: Rv.cardBox(k, Rv.around(Rv.cardPad)), child: child);
     }
     return Container(
       key: ValueKey(key),
       padding: EdgeInsets.all(Rv.cardPad * k),
-      decoration: Rv.cardBox(k, Rv.around(Rv.cardPad)).copyWith(boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8))]),
+      decoration: Rv.cardBox(k, Rv.around(Rv.cardPad)).copyWith(boxShadow: _shadow),
       child: child,
     );
   }
@@ -527,7 +550,7 @@ class _NavigateViewState extends State<NavigateView> {
           Icons.share_location,
           error == null ? 'Opening the place from Google Maps…' : 'Could not open that place',
           null,
-          trailing: error == null ? SizedBox.square(dimension: Rv.icon * k, child: const CircularProgressIndicator(strokeWidth: 3, color: Rv.accent)) : null,
+          trailing: error == null ? SizedBox.square(dimension: Rv.icon * k, child: CircularProgressIndicator(strokeWidth: 3 * k, color: Rv.accent)) : null,
         ),
         if (error != null) ...[
           SizedBox(height: Rv.s12 * k),
@@ -556,11 +579,17 @@ class _NavigateViewState extends State<NavigateView> {
 
   /// [full]: the whole page on a phone, the explanation centred and the button at the bottom, in reach of a thumb
   Widget _noKeyCard({bool full = false}) {
-    final key = Container(
-      width: Rv.circle * k,
-      height: Rv.circle * k,
-      decoration: const BoxDecoration(color: Rv.circleFill, shape: BoxShape.circle),
-      child: Icon(Icons.vpn_key_outlined, color: Rv.orange, size: Rv.icon * k),
+    // at the start, as the text is, in a stretched column
+    final key = Align(
+      alignment: Alignment.centerLeft,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: Container(
+        width: Rv.circle * k,
+        height: Rv.circle * k,
+        decoration: const BoxDecoration(color: Rv.circleFill, shape: BoxShape.circle),
+        child: Icon(Icons.vpn_key_outlined, color: Rv.orange, size: Rv.icon * k),
+      ),
     );
     final head = [
       key,
@@ -600,8 +629,12 @@ class _NavigateViewState extends State<NavigateView> {
     return LayoutBuilder(builder: (_, c) {
       // sideways the key sits beside the title, not above it, so the notice fits the shorter page
       final side = c.maxWidth > c.maxHeight;
+      // the notice fills the card, its spare room around it; a page too short for it scrolls
+      final inner = c.maxHeight - 2 * (side ? Rv.cardPad : Rv.s24) * k - 2;
       return card(
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SingleChildScrollView(child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: max(0.0, inner)),
+          child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Spacer(),
           if (side)
             Row(children: [head[0], SizedBox(width: Rv.s12 * k), Expanded(child: head[2])])
@@ -612,7 +645,7 @@ class _NavigateViewState extends State<NavigateView> {
           ...steps(side ? Rv.s4 : Rv.s8),
           const Spacer(),
           if (button != null) ...[SizedBox(height: (side ? Rv.s8 : Rv.s16) * k), button],
-        ]),
+        ])))),
         tight: side,
       );
     });
@@ -648,7 +681,7 @@ class _NavigateViewState extends State<NavigateView> {
           color: floating ? Rv.card : Rv.raised,
           borderRadius: BorderRadius.circular(Rv.rPill),
           border: floating ? Border.all(color: Rv.line) : null,
-          boxShadow: floating ? const [BoxShadow(color: Color(0x80000000), blurRadius: 16, offset: Offset(0, 4))] : null,
+          boxShadow: floating ? [BoxShadow(color: const Color(0x80000000), blurRadius: Rv.s16 * k, offset: Offset(0, Rv.s4 * k))] : null,
         ),
         alignment: Alignment.center,
         child: TextField(
@@ -724,13 +757,15 @@ class _NavigateViewState extends State<NavigateView> {
   }
 
   /// the label over the list, and the note for a share Google gave no location for
+  static const _matchesNote = 'Google Maps did not say where this is: tap the right one';
+  TextStyle get _matchesStyle => _t(Rv.body, color: Rv.orange, weight: FontWeight.w600);
+
   Widget _listLabel(String label) {
     final text = Text(label, style: _t(Rv.label));
     if (_matchesFor == null) return text;
     // a share Google gave no location for: these are only name matches near the truck
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text('Google Maps did not say where this is: tap the right one',
-          key: const ValueKey('navShareMatches'), style: _t(Rv.body, color: Rv.orange, weight: FontWeight.w600)),
+      Text(_matchesNote, key: const ValueKey('navShareMatches'), style: _matchesStyle),
       SizedBox(height: Rv.s8 * k),
       text,
     ]);
@@ -743,7 +778,8 @@ class _NavigateViewState extends State<NavigateView> {
     if (_searching && _results.isEmpty) {
       body = Align(
           alignment: Alignment.topCenter,
-          child: SizedBox.square(dimension: Rv.icon * k, child: const CircularProgressIndicator(strokeWidth: 3, color: Rv.accent)));
+          heightFactor: 1,
+          child: SizedBox.square(dimension: Rv.icon * k, child: CircularProgressIndicator(strokeWidth: 3 * k, color: Rv.accent)));
     } else if (_searchError != null) {
       body = Text(_searchError!, key: const ValueKey('navSearchError'), style: _t(Rv.subtitle));
     } else if (items.isEmpty) {
@@ -752,7 +788,7 @@ class _NavigateViewState extends State<NavigateView> {
       body = LayoutBuilder(builder: (context, c) {
         final rowH = _rowH * k, gap = Rv.s8 * k;
         final n = ((c.maxHeight + gap) / (rowH + gap)).floor().clamp(0, items.length);
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final (i, (icon, p, key)) in items.take(n).indexed) ...[
             if (i > 0) SizedBox(height: gap),
             _place(icon, p, key),
@@ -760,16 +796,19 @@ class _NavigateViewState extends State<NavigateView> {
         ]);
       });
     }
-    // no room for the label and one card (a short screen with many places): nothing, rather than a label over nothing
-    return LayoutBuilder(
-      builder: (context, c) => c.maxHeight < ((_matchesFor == null ? Rv.s24 : Rv.s24 + Rv.s40 * 2) + _rowH) * k
-          ? const SizedBox.shrink()
-          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _listLabel(items.isEmpty && !_searching && _searchError == null && _matchesFor == null ? '' : label),
-              SizedBox(height: Rv.s8 * k),
-              Expanded(child: body),
-            ]),
-    );
+    final shown = items.isEmpty && !_searching && _searchError == null && _matchesFor == null ? '' : label;
+    // as tall as it needs, up to the room it has
+    return LayoutBuilder(builder: (context, c) {
+      final labelH = _textSize(shown, _t(Rv.label), c.maxWidth).height +
+          (_matchesFor == null ? 0 : _textSize(_matchesNote, _matchesStyle, c.maxWidth).height + Rv.s8 * k);
+      // no room for the label and one card (a short screen with many places): nothing, rather than a label over nothing
+      if (c.maxHeight < labelH + (Rv.s8 + _rowH) * k) return const SizedBox.shrink();
+      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _listLabel(shown),
+        SizedBox(height: Rv.s8 * k),
+        Flexible(child: body),
+      ]);
+    });
   }
 
   /// the search as it floats over the map, every layout: the pill (Back beside it while a route is under way), the
@@ -778,10 +817,7 @@ class _NavigateViewState extends State<NavigateView> {
     if (!_canSearch) return Align(alignment: Alignment.topLeft, child: _noKeyCard());
     final chips = _chipPlaces;
     final (_, items) = _listItems;
-    final rows = _searching && _results.isEmpty || _searchError != null ? 1 : items.length;
-    final listH = rows == 0 && _matchesFor == null
-        ? 0.0
-        : (2 * Rv.cardPad + Rv.s8 + ((_matchesFor == null ? Rv.s24 : Rv.s24 + Rv.s40 * 2) + rows * _rowH + max(0, rows - 1) * Rv.s8)) * k;
+    final hasList = _searching && _results.isEmpty || _searchError != null || items.isNotEmpty || _matchesFor != null;
     return Column(key: const ValueKey('navSearchPanel'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Expanded(child: _searchField(floating: true)),
@@ -791,16 +827,14 @@ class _NavigateViewState extends State<NavigateView> {
         ],
       ]),
       if (chips.isNotEmpty) ...[SizedBox(height: Rv.s12 * k), _chips(chips)],
-      if (listH > 0) ...[
+      if (hasList) ...[
         SizedBox(height: Rv.s12 * k),
+        // as tall as the list needs (_list sizes itself), up to what is left
         Flexible(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: listH),
-            child: Container(
-              padding: EdgeInsets.all(Rv.cardPad * k),
-              decoration: Rv.cardBox(k, Rv.around(Rv.cardPad)).copyWith(boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8))]),
-              child: _list(),
-            ),
+          child: Container(
+            padding: EdgeInsets.all(Rv.cardPad * k),
+            decoration: Rv.cardBox(k, Rv.around(Rv.cardPad)).copyWith(boxShadow: _shadow),
+            child: _list(),
           ),
         ),
       ],
@@ -812,7 +846,7 @@ class _NavigateViewState extends State<NavigateView> {
   Widget _wideSearch() {
     final chips = _chipPlaces;
     return LayoutBuilder(builder: (context, c) {
-      final columns = c.maxWidth >= 900 ? 3 : 2;
+      final columns = (c.maxWidth / (Rv.cardMin * k)).floor().clamp(1, 3);
       final shown = _results.length;
       return Column(key: const ValueKey('navSearchWide'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
@@ -940,12 +974,15 @@ class _NavigateViewState extends State<NavigateView> {
             ? _note('Start the trip in your Rivian to see battery at arrival and charging stops', key: 'navRivianHint', color: Rv.text3)
             : null);
     final saved = widget.settings.navSaved.any((x) => x.sameSpot(p));
-    final actions = [
-      _pill('Set Home', () => widget.settings.setNavHome(p), key: 'navSaveHome', small: true, icon: Icons.home_outlined),
-      _pill('Set Work', () => widget.settings.setNavWork(p), key: 'navSaveWork', small: true, icon: Icons.work_outline),
-      _pill(saved ? 'Saved ✓' : 'Save…', () => _savePlace(p), key: 'navSavePlace', small: true, icon: saved ? null : Icons.bookmark_outline),
-      if (!justPicked) _pill('New', () => setState(() => _newSearch = true), key: 'navNewSearch', small: true, icon: Icons.search),
+    final actions = <(String, VoidCallback, String, IconData?)>[
+      ('Set Home', () => widget.settings.setNavHome(p), 'navSaveHome', Icons.home_outlined),
+      ('Set Work', () => widget.settings.setNavWork(p), 'navSaveWork', Icons.work_outline),
+      (saved ? 'Saved ✓' : 'Save…', () => _savePlace(p), 'navSavePlace', saved ? null : Icons.bookmark_outline),
+      if (!justPicked) ('New', () => setState(() => _newSearch = true), 'navNewSearch', Icons.search),
     ];
+    // the widest pill at full size: its words (as _pill sets them), an icon and the padding
+    final widest = actions.map((a) => _textSize(a.$1, _t(Rv.body, weight: FontWeight.w600)).width).reduce(max) +
+        (Rv.iconSmall + Rv.s4 + 2 * Rv.s8) * k;
     final two = _twoColumns(true) && trip != null;
     final main = [
       _listHead(Icons.flag_outlined, p.name, p.address, iconColor: Rv.accent),
@@ -967,10 +1004,14 @@ class _NavigateViewState extends State<NavigateView> {
             child: _pill(justPicked ? 'Cancel' : 'End route', _cancel, key: justPicked ? 'navCancel' : 'navEndRoute')),
       ]),
     ];
-    // all in a row when each has room for its words, else two to a row
+    // all in a row when each has room for its words, else two to a row, else one
     Widget actionRows(double width) {
-      final perRow = width / actions.length >= 72 * k ? actions.length : 2; // one row on a phone held upright
-      final rows = [for (var i = 0; i < actions.length; i += perRow) actions.sublist(i, min(i + perRow, actions.length))];
+      bool fits(int n) => (width - (n - 1) * Rv.s8 * k) / n >= widest;
+      final perRow = fits(actions.length) ? actions.length : (fits(2) ? 2 : 1);
+      final rows = [
+        for (var i = 0; i < actions.length; i += perRow)
+          [for (final a in actions.sublist(i, min(i + perRow, actions.length))) _pill(a.$1, a.$2, key: a.$3, small: true, icon: a.$4)]
+      ];
       return Column(mainAxisSize: MainAxisSize.min, children: [
         for (final (i, row) in rows.indexed) ...[
           if (i > 0) SizedBox(height: Rv.s8 * k),
@@ -986,10 +1027,10 @@ class _NavigateViewState extends State<NavigateView> {
     final Widget body;
     if (two) {
       body = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(flex: _colA.round(), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: main)),
+        Expanded(flex: 25, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: main)),
         SizedBox(width: Rv.cardPad * k),
         Expanded(
-          flex: _colB.round(),
+          flex: 28,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             trip,
             SizedBox(height: Rv.s12 * k),
@@ -1017,11 +1058,12 @@ class _NavigateViewState extends State<NavigateView> {
     final r = st.rivian!;
     final at = st.rivianAt;
     final age = at == null ? null : (r.ageS ?? 0) + DateTime.now().difference(at).inMilliseconds / 1000;
-    // a phone has less room: the next stop and the destination; a short one held upright (an iPhone SE), the next stop
+    // upright or a short page has less room: the next stop and the destination; a short one held upright (an iPhone SE), the next stop
+    // shortcut: "short" is a page under two cards' widths tall, not the rows that fit; measure if stops still get cut
     final ahead = trip.ahead;
-    final stops = _upright && _areaH < 600 && ahead.isNotEmpty
+    final stops = _upright && _areaH < 2 * Rv.cardMin * k && ahead.isNotEmpty
         ? [ahead.first]
-        : (_phone && ahead.length > 2 ? [ahead.first, ahead.last] : ahead.take(4).toList());
+        : ((_upright || _short) && ahead.length > 2 ? [ahead.first, ahead.last] : ahead.take(4).toList());
     final name = _t(Rv.body, weight: FontWeight.w600);
     final sub = _t(_caption);
     final time = _t(Rv.body, weight: FontWeight.w700).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
@@ -1047,7 +1089,7 @@ class _NavigateViewState extends State<NavigateView> {
             height: Rv.s24 * k,
             alignment: Alignment.center,
             decoration: BoxDecoration(color: s.charger ? navChargerColor : navPinColor, shape: BoxShape.circle),
-            child: Icon(s.charger ? Icons.bolt : Icons.circle, size: (s.charger ? 16 : 8) * k, color: s.charger ? Rv.bg : Rv.text),
+            child: Icon(s.charger ? Icons.bolt : Icons.circle, size: (s.charger ? Rv.s16 : Rv.s8) * k, color: s.charger ? Rv.bg : Rv.text),
           ),
           SizedBox(width: Rv.s12 * k),
           Expanded(
@@ -1160,7 +1202,7 @@ Future<String?> askPlaceName(BuildContext context, {required String title, requi
       key: const ValueKey('placeNameDialog'),
       title: Text(title),
       content: SizedBox(
-        width: 560,
+        width: double.maxFinite,
         child: TextField(
           key: const ValueKey('placeNameField'),
           controller: field,

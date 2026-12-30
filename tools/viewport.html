@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Turn log">
+<title>RiView · screen size</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 17px/1.4 system-ui, -apple-system, sans-serif; background: #0e0f10; color: #f2f2f2;
+         padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p { color: #a8a8a8; margin: 0 0 16px; }
+  #size { font-size: 44px; font-weight: 700; color: #34d058; margin: 8px 0; }
+  table { border-collapse: collapse; }
+  td { padding: 4px 16px 4px 0; vertical-align: top; }
+  td:first-child { color: #a8a8a8; }
+  #ua { font-size: 13px; color: #8c8c8c; word-break: break-all; }
+  #probe { position: fixed; inset: 0; pointer-events: none;
+           padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  /* the safe area as iOS gives it (green, outside it shaded) and a trial one: --extra on a side iOS gives room to (orange),
+     less when negative; clamped to 0 on a side iOS gives none */
+  :root { --extra: -11px; }
+  #safeBox, #riviewBox { position: fixed; pointer-events: none; z-index: 10; box-sizing: border-box; }
+  #safeBox { inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+             border: 2px solid #34d058; box-shadow: 0 0 0 100vmax rgba(255, 60, 60, 0.18); }
+  #riviewBox { top: env(safe-area-inset-top); bottom: env(safe-area-inset-bottom);
+               left: calc(env(safe-area-inset-left) + clamp(env(safe-area-inset-left) * -1000, var(--extra), env(safe-area-inset-left) * 1000));
+               right: calc(env(safe-area-inset-right) + clamp(env(safe-area-inset-right) * -1000, var(--extra), env(safe-area-inset-right) * 1000));
+               border: 2px dashed #ff9f1a; background: rgba(255, 159, 26, 0.06); }
+</style>
+</head>
+<body>
+<div id="probe"></div>
+<div id="safeBox"></div>
+<div id="riviewBox"></div>
+<h1>Screen size for the RiView sandbox</h1>
+<p>Open this page on the device, in each position (open, closed, upright, sideways), and send the green number with its line below.</p>
+<div id="size"></div>
+<table>
+  <tr><td>Page (CSS points)</td><td id="page"></td></tr>
+  <tr><td>Whole screen</td><td id="screen"></td></tr>
+  <tr><td>Pixel ratio</td><td id="dpr"></td></tr>
+  <tr><td>Safe area (top, right, bottom, left)</td><td id="safe"></td></tr>
+</table>
+<p id="ua"></p>
+<h2>Safe area</h2>
+<p><span style="color:#34d058">Green</span>: iOS's safe area (red outside it). <span style="color:#ff9f1a">Orange dashed</span>: a trial safe area, <b id="extraVal">-11</b> px on each side iOS gives room to (sideways: left and right; negative is less room). RiView uses -11.</p>
+<input id="extra" type="range" min="-30" max="16" value="-11" style="width:240px">
+<h2>Turn log</h2>
+<p>Turn the phone top-right, back upright, then top-left. Then screenshot this.</p>
+<button id="clearLog" style="font-size:18px;padding:10px 16px">Clear</button>
+<pre id="turnLog" style="font-size:11px;white-space:pre-wrap"></pre>
+<script>
+function show() {
+  const w = window.innerWidth, h = window.innerHeight, s = getComputedStyle(document.getElementById('probe'));
+  document.getElementById('size').textContent = `${w} × ${h}`;
+  document.getElementById('page').textContent = `${w} × ${h}`;
+  document.getElementById('screen').textContent = `${screen.width} × ${screen.height}`;
+  document.getElementById('dpr').textContent = window.devicePixelRatio;
+  document.getElementById('safe').textContent = ['Top', 'Right', 'Bottom', 'Left'].map((e) => parseFloat(s['padding' + e])).join(', ');
+  document.getElementById('ua').textContent = navigator.userAgent;
+}
+addEventListener('resize', show);
+show();
+  // Every signal iOS gives during a turn, in the order it gives them, with what each one says at that moment.
+  // "frame" is the first drawn frame with the new size: what the app lays out from. Columns: ms since the turn's
+  // first signal, signal, page size, window.orientation, screen.orientation angle and type, env() insets T R B L
+  const logEl = document.getElementById('turnLog');
+  const probeEl = document.getElementById('probe');
+  let t0 = 0, last = 0, lines = [], lastW = innerWidth;
+  const note = (what) => {
+    const now = performance.now();
+    if (now - last > 1500) { t0 = now; lines.push('—'); }
+    last = now;
+    const cs = getComputedStyle(probeEl);
+    const ins = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((x) => Math.round(parseFloat(x))).join(' ');
+    const so = screen.orientation ? screen.orientation.angle + ' ' + screen.orientation.type.replace('landscape', 'land').replace('portrait', 'port') : '-';
+    lines.push(String(Math.round(now - t0)).padStart(4) + ' ' + what.padEnd(12) + innerWidth + 'x' + innerHeight +
+      ' wo=' + window.orientation + ' so=' + so + ' env=' + ins);
+    lines = lines.slice(-60);
+    logEl.textContent = lines.join('\n');
+  };
+  addEventListener('resize', () => note('resize'));
+  addEventListener('orientationchange', () => note('orientchg'));
+  if (screen.orientation) screen.orientation.addEventListener('change', () => note('so.change'));
+  if (window.visualViewport) visualViewport.addEventListener('resize', () => note('vv.resize'));
+  matchMedia('(orientation: landscape)').addEventListener('change', () => note('mq.change'));
+  const frame = () => { if (innerWidth !== lastW) { lastW = innerWidth; note('frame'); } requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
+  let envWas = '';
+  setInterval(() => {
+    const cs = getComputedStyle(probeEl);
+    const e = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].join();
+    if (e !== envWas) { if (envWas) note('env moved'); envWas = e; }
+  }, 16);
+  document.getElementById('extra').oninput = (e) => {
+    document.documentElement.style.setProperty('--extra', e.target.value + 'px');
+    document.getElementById('extraVal').textContent = e.target.value;
+  };
+  document.getElementById('clearLog').onclick = () => { lines = []; logEl.textContent = ''; };
+</script>
+</body>
+</html>

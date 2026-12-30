@@ -295,7 +295,6 @@ void main() {
           body: NavigateView(
             uiState: st,
             settings: settings,
-            unit: w / 1770,
             tiles: false,
             send: (d) async {
               if (!st.isConnected && !connected) return false;

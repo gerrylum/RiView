@@ -11,6 +11,7 @@ import 'package:opview/selfdrive/ui/onroad/clock_renderer.dart';
 import 'package:opview/selfdrive/ui/onroad/enhanced/enhanced_layout.dart';
 import 'package:opview/selfdrive/ui/settings/settings_page.dart';
 import 'package:opview/selfdrive/ui/shell/app_shell.dart';
+import 'package:opview/selfdrive/ui/shell/page_dots.dart' show pageDotsShowTime;
 import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart';
 import 'package:opview/selfdrive/ui/shell/status_bar.dart';
@@ -51,13 +52,16 @@ UIState _withDevice() {
 }
 
 void main() {
+  connectingGrace = Duration.zero;  // the connecting card at once, not after launch's wait
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('mockup pixels scale to fit the screen', () {
-    expect(shellUnit(const Size(1920, 1000)), 1.0);
-    expect(shellUnit(const Size(1920, 1080)), 1.0);  // limited by width
-    expect(shellUnit(const Size(1280, 480)), closeTo(0.48, 1e-9));  // limited by height
-    expect(shellUnit(const Size(320, 800)), closeTo(0.5, 1e-9));  // upright: by the width
+  test('sizes: phone points up to a 600 pt short side, phone or not, then in proportion to the screen, at most 1.3x', () {
+    expect(RvScale.forScreen(const Size(852, 393)), 1);
+    expect(RvScale.forScreen(const Size(944, 555)), 1); // the EVPlay
+    expect(RvScale.forScreen(const Size(1024, 600)), 1);
+    expect(RvScale.forScreen(const Size(933, 704)), closeTo(704 / 600, 1e-9)); // a foldable open, either way up
+    expect(RvScale.forScreen(const Size(1280, 720)), closeTo(1.2, 1e-9));
+    expect(RvScale.forScreen(const Size(1920, 1000)), 1.3);
   });
 
   test('phones turn and have no Exit; head units, the EVPlay and tablets do not', () {
@@ -101,12 +105,12 @@ void main() {
       final camera = tester.getRect(find.byType(AugmentedRoadView));
       final bar = tester.getRect(find.byKey(const ValueKey('statusBar')));
       expect(rail.left, 0);
-      expect(rail.width, closeTo(menuRailWidth, 0.01));
+      expect(rail.width, closeTo(Rv.rail * RvScale.forScreen(const Size(1920, 1000)), 0.01));
       expect(rail.height, 1000);
       expect(camera.left, closeTo(rail.right, 0.01));
       expect(camera.right, 1920);
       expect(bar.top, closeTo(camera.bottom, 0.01));
-      expect(bar.height, closeTo(statusBarHeight, 0.01));
+      expect(bar.height, closeTo(Rv.statusBar * RvScale.forScreen(const Size(1920, 1000)), 0.01));
       expect(bar.left, closeTo(camera.left, 0.01));
       expect(find.byType(EnhancedLayout), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -228,7 +232,7 @@ void main() {
       await tester.pumpWidget(_shell(_withDevice(), settings));
       expect(find.byKey(const ValueKey('statusBar')), findsNothing);
       final details = tester.getRect(find.byKey(const ValueKey('statusDetails')));
-      final pad = Rv.s4 * RvScale.forScreen(const Size(1920, 1000), phone: false);
+      final pad = Rv.s4 * RvScale.forScreen(const Size(1920, 1000));
       expect(tester.getRect(find.byType(AugmentedRoadView)).bottom, closeTo(details.top - pad, 0.01));
       expect(details.bottom, closeTo(1000 - pad, 0.01));
     });
@@ -391,8 +395,11 @@ void main() {
         expect(settings.recordExplained, isTrue);
         expect(platform.calls, contains('start'));
         // the crop is everything right of the menu
-        expect(platform.crop, const Rect.fromLTWH(menuRailWidth, 0, 1920 - menuRailWidth, 1000));
-        expect(find.text('last 1:00'), findsOneWidget);
+        final rail = Rv.rail * RvScale.forScreen(const Size(1920, 1000));
+        expect(platform.crop, Rect.fromLTWH(rail, 0, 1920 - rail, 1000));
+        // the column's two lines: 'last' over '1:00'
+        expect(find.text('last'), findsOneWidget);
+        expect(find.text('1:00'), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('menu_record')));
         await tester.pump();
         await tester.pump();
@@ -700,6 +707,68 @@ void main() {
         }
       });
 
+      testWidgets('a Rivian: the dots float in a pill, slide away when not in use, and come back with a swipe', (tester) async {
+        addTearDown(() => detailsTruckPage.value = false);
+        _screen(tester, 1024, 600);
+        detailsTruckPage.value = false;
+        final st = _withDevice()..isConnected = true;
+        st.applyOpviewParams({'CarBrand': 'rivian'});
+        await tester.pumpWidget(_shell(st, AppSettings()));
+        await tester.pump();
+        final pill = find.byKey(const ValueKey('pageDots'));
+        bool shown() => pill.hitTestable().evaluate().isNotEmpty;
+        // over the page, not a strip of its own: the camera reaches the status bar
+        expect(tester.getRect(find.byKey(const ValueKey('roadArea'))).bottom,
+            closeTo(tester.getRect(find.byKey(const ValueKey('statusBar'))).top, 0.5));
+        expect(tester.getRect(pill).width, lessThan(120));
+        // sideways, centred over the status bar, as it sits at the screen's bottom upright
+        expect(tester.getRect(pill).center.dy, closeTo(tester.getRect(find.byKey(const ValueKey('statusBar'))).center.dy, 0.5));
+        expect(shown(), isTrue, reason: 'there when the page loads');
+        await tester.pump(pageDotsShowTime);
+        await tester.pumpAndSettle();
+        expect(shown(), isFalse, reason: 'away after a few seconds');
+        await swipe(tester, -1024 * 0.6);
+        expect(detailsTruckPage.value, isTrue);
+        expect(shown(), isTrue, reason: 'back with a swipe');
+        await tester.pump(pageDotsShowTime);
+        await tester.pumpAndSettle();
+        expect(shown(), isFalse, reason: 'away again');
+        expect(tester.takeException(), isNull);
+        // a phone sideways: anchored to the screen's bottom, as far from it as the head unit's is from the camera
+        await tester.pumpWidget(const SizedBox());
+        _screen(tester, 852, 393);
+        await tester.pumpWidget(_shell(st, AppSettings()));
+        await tester.pump();
+        expect(tester.getRect(pill).bottom, closeTo(393 - (Rv.statusBar - Rv.touch) / 2 * RvScale.forScreen(const Size(852, 393)), 0.5));
+        expect(shown(), isTrue);
+      });
+
+      testWidgets('a Rivian: each page fills the space at rest, and mid-swipe the two are a gap apart', (tester) async {
+        addTearDown(() => detailsTruckPage.value = false);
+        _screen(tester, 1024, 600);
+        detailsTruckPage.value = false;
+        final st = _withDevice()..isConnected = true;
+        st.applyOpviewParams({'CarBrand': 'rivian'});
+        await tester.pumpWidget(_shell(st, AppSettings()));
+        await tester.pump();
+        final road = tester.getRect(find.byKey(const ValueKey('roadArea')));
+        final rail = tester.getRect(find.byKey(const ValueKey('menuRail')));
+        expect(road.left, closeTo(rail.right, 0.5));
+        expect(road.right, closeTo(1024, 0.5), reason: 'at rest the page fills the space');
+        final drag = await tester.startGesture(road.center);
+        await drag.moveBy(const Offset(-40, 0));
+        await tester.pump();
+        await drag.moveBy(const Offset(-260, 0));
+        await tester.pump();
+        final truck = tester.getRect(find.byKey(const ValueKey('truckView')));
+        final moved = tester.getRect(find.byKey(const ValueKey('roadArea')));
+        // as far apart as upright's pages: each page's own 16 pt margin either side
+        expect(truck.left - moved.right, closeTo(2 * Rv.edge * RvScale.forScreen(const Size(1024, 600)), 0.5));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('parked, nothing but opviewParams comes: a Rivian still gets its pages', (tester) async {
         _screen(tester, 393, 852);
         final st = _withDevice()..isConnected = true;
@@ -848,7 +917,7 @@ void main() {
         expect(find.byKey(const ValueKey('detailsView')), findsNothing);
       });
 
-      testWidgets('sideways, the status bar is under Road and Navigate only; Details is on Road only', (tester) async {
+      testWidgets('sideways, the status bar is under Road only; Details is on Road only', (tester) async {
         _screen(tester, 852, 393);
         final settings = AppSettings();
         await tester.pumpWidget(MaterialApp(
@@ -871,17 +940,14 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('menu_road')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('statusDetails')), findsOneWidget);
-        // Road and Navigate: the camera and the map, and the bar, in the same place (no shift);
-        // on Navigate the Details spot is kept, empty
+        // Navigate: the map takes the bar's room too, as Settings and Gallery do
         final camera = tester.getRect(find.byKey(const ValueKey('roadArea')));
-        final bar = tester.getRect(find.byKey(const ValueKey('statusBar')));
-        final clock = tester.getRect(find.byKey(const ValueKey('statusBarClock')));
         await tester.tap(find.byKey(const ValueKey('menu_navigate')));
         await tester.pumpAndSettle();
-        expect(tester.getRect(find.byKey(const ValueKey('navigateView'))), camera);
-        expect(tester.getRect(find.byKey(const ValueKey('statusBar'))), bar);
-        expect(tester.getRect(find.byKey(const ValueKey('statusBarClock'))), clock);
-        expect(find.byKey(const ValueKey('statusDetails')).hitTestable(), findsNothing);
+        expect(find.byKey(const ValueKey('statusBar')), findsNothing);
+        final map = tester.getRect(find.byKey(const ValueKey('navigateView')));
+        expect(map.top, camera.top);
+        expect(map.bottom, greaterThan(camera.bottom));
         expect(tester.takeException(), isNull);
       });
 
@@ -895,11 +961,12 @@ void main() {
             closeTo(tester.getRect(find.byKey(const ValueKey('menuRail'))).top, 0.5));
       });
 
-      testWidgets('sideways with no notch on the right (a foldable), a 16 pt margin there', (tester) async {
+      testWidgets('sideways with no notch on the right (a foldable), a 16 pt margin there (× its scale)', (tester) async {
         _screen(tester, 951, 669);
         await tester.pumpWidget(_shell(_withDevice()..isConnected = true, AppSettings()));
-        expect(tester.getRect(find.byKey(const ValueKey('roadArea'))).right, 951 - 16);
-        expect(tester.getRect(find.byKey(const ValueKey('statusBar'))).right, 951 - 16);
+        final edge = Rv.edge * RvScale.forScreen(const Size(951, 669));
+        expect(tester.getRect(find.byKey(const ValueKey('roadArea'))).right, closeTo(951 - edge, 0.01));
+        expect(tester.getRect(find.byKey(const ValueKey('statusBar'))).right, closeTo(951 - edge, 0.01));
       });
 
       testWidgets('sideways: the menu column without Exit', (tester) async {
@@ -907,7 +974,7 @@ void main() {
         await tester.pumpWidget(_shell(_withDevice(), AppSettings()));
         expect(tester.getRect(find.byKey(const ValueKey('menuRail'))).left, 0);
         expect(find.byKey(const ValueKey('menu_exit')), findsNothing);
-        expect(find.byKey(const ValueKey('menuLogo')), findsOneWidget);
+        // the logo where it fits; the entries always keep their size (below)
         for (final i in MenuItem.values.where((i) => i != MenuItem.exit)) {
           final tab = tester.getRect(find.byKey(ValueKey('menu_${i.name}')));
           expect(tab.height, greaterThanOrEqualTo(44), reason: i.name);

@@ -3,8 +3,12 @@ import 'dart:js_interop_unsafe';
 
 import 'package:flutter/widgets.dart';
 
-/// true when the browser's UA string identifies a phone (iPhone or Android phone)
+/// true when the browser's UA string identifies a phone (iPhone or Android phone). The sandbox (tools/sandbox.html)
+/// says what its frame is in the address, `?device=headunit` or `?device=phone`: a head unit shown on an iPhone isn't
+/// a phone
 bool isPhoneUserAgent() {
+  final device = Uri.base.queryParameters['device'];
+  if (device != null) return device == 'phone';
   final ua = (globalContext.getProperty('navigator'.toJS) as JSObject)
       .getProperty('userAgent'.toJS)
       .toString();

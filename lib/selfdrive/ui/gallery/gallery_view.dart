@@ -1,6 +1,7 @@
 // the Gallery: recorded clips as a grid of cards, newest first, with filters, bulk delete and the
 // clip player. It fills the camera area (the menu and status bar stay). Sizes are Rv tokens × Rv.scale
 
+import 'dart:math' show max, min;
 import 'dart:ui' as ui show Clip;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -8,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_player.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
 import 'package:opview/selfdrive/ui/gallery/export_ui.dart';
-import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/services/recorder/clip_store.dart';
 import 'package:opview/services/recorder/recorder.dart';
@@ -113,15 +113,12 @@ TextStyle rvScaled(TextStyle style, double k) => style.copyWith(fontSize: style.
 
 class GalleryView extends StatefulWidget {
   final Recorder recorder;
-
-  /// the shell's mockup scale; unused here: sizes are Rv tokens × Rv.scale
-  final double unit;
   final ClipPlaybackFactory playback;
 
   /// load map tiles for a replayed overlay's mini map (off in tests)
   final bool mapTiles;
 
-  const GalleryView({super.key, required this.recorder, required this.unit, this.playback = videoPlayerPlayback, this.mapTiles = true});
+  const GalleryView({super.key, required this.recorder, this.playback = videoPlayerPlayback, this.mapTiles = true});
 
   @override
   State<GalleryView> createState() => _GalleryViewState();
@@ -257,12 +254,11 @@ class _GalleryViewState extends State<GalleryView> {
   @override
   Widget build(BuildContext context) {
     final k = Rv.scale(context);
-    final phone = isPhoneScreen(MediaQuery.sizeOf(context));
     return Stack(children: [
       Positioned.fill(child: _page(k)),
       Positioned(
-        // a phone: across the Gallery inside its margins, upright or sideways (beside the rail)
-        left: phone ? Rv.edge : null,
+        // across the Gallery inside its margins; the note sizes itself by that space
+        left: Rv.edge * k,
         right: Rv.edge * k,
         bottom: Rv.edge * k,
         child: ExportNote(exporter: _rec.exporter, onOpen: (uri) => _rec.platform.openVideo(uri)),
@@ -287,15 +283,18 @@ class _GalleryViewState extends State<GalleryView> {
         exporter: _rec.exporter,
       );
     }
+    return LayoutBuilder(builder: (context, box) => _grid(k, box));
+  }
+
+  Widget _grid(double k, BoxConstraints box) {
     final all = _clips;
     final now = DateTime.now();
     final shown = all == null ? <Clip>[] : filterClips(all, _filter, now);
     final used = (all ?? const <Clip>[]).fold<int>(0, (s, c) => s + c.bytes);
     final gb = _rec.settings.storageLimitGb;
     final limit = gb * 1024 * 1024 * 1024;
-    final size = MediaQuery.sizeOf(context);
-    // upright (a phone): the storage gets a card of its own under the filters
-    final narrow = size.width < size.height;
+    // upright space: the storage gets a card of its own under the filters
+    final narrow = box.maxWidth < box.maxHeight;
     final usage = Text('${formatBytes(used)} of $gb GB', key: const ValueKey('galleryUsage'), maxLines: 1, style: rvScaled(Rv.headline, k));
     final rule = Text('Over $gb GB the oldest unstarred clips are removed', style: rvScaled(Rv.subtitle, k).copyWith(color: Rv.text3));
     final meter = Container(
@@ -315,7 +314,7 @@ class _GalleryViewState extends State<GalleryView> {
     return Container(
       key: const ValueKey('galleryView'),
       color: Rv.bg,
-      padding: EdgeInsets.fromLTRB(Rv.edge * k, Rv.s12 * k, Rv.edge * k, 0),
+      padding: EdgeInsets.fromLTRB(Rv.edge * k, Rv.gap * k, Rv.edge * k, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -332,7 +331,7 @@ class _GalleryViewState extends State<GalleryView> {
             if (!narrow) ...[
               SizedBox(width: Rv.s16 * k),
               SizedBox(
-                width: 200 * k,
+                width: min(200 * k, box.maxWidth * 0.3),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                   Align(alignment: Alignment.centerRight, child: FittedBox(fit: BoxFit.scaleDown, child: usage)),
                   SizedBox(height: Rv.s8 * k),
@@ -369,7 +368,7 @@ class _GalleryViewState extends State<GalleryView> {
             ])
           else
             Row(children: [
-              Wrap(spacing: Rv.s8 * k, children: chips),
+              Flexible(child: Wrap(spacing: Rv.s8 * k, runSpacing: Rv.s8 * k, children: chips)),
               SizedBox(width: Rv.s16 * k),
               Expanded(child: DefaultTextStyle.merge(textAlign: TextAlign.right, child: rule)),
             ]),
@@ -392,7 +391,7 @@ class _GalleryViewState extends State<GalleryView> {
                 : shown.isEmpty
                     ? _empty(k, all.isEmpty)
                     : LayoutBuilder(builder: (context, c) {
-                        final across = (c.maxWidth / (180 * k)).floor().clamp(2, 4);
+                        final across = max(2, (c.maxWidth / (_thumbMin * k)).floor());
                         final w = (c.maxWidth - Rv.gap * k * (across - 1)) / across;
                         return GridView.builder(
                           // to the screen's edge sideways: the last row clear of the home bar
@@ -402,7 +401,7 @@ class _GalleryViewState extends State<GalleryView> {
                             mainAxisSpacing: Rv.gap * k,
                             crossAxisSpacing: Rv.gap * k,
                             // a 16:9 thumbnail over the title and its line
-                            mainAxisExtent: w * 9 / 16 + _cardText * k,
+                            mainAxisExtent: w * 9 / 16 + (Rv.s12 * 2 + Rv.s2) * k + _line(Rv.headline, k) + _line(Rv.subtitle, k),
                           ),
                           itemCount: shown.length,
                           itemBuilder: (context, i) => _card(shown[i], now, k),
@@ -414,8 +413,11 @@ class _GalleryViewState extends State<GalleryView> {
     );
   }
 
-  /// a card's text under its thumbnail: its padding, the title, the line under it
-  static const _cardText = Rv.s12 + 22 + Rv.s2 + 20 + Rv.s12;
+  /// a thumbnail's narrowest width: sets how many cards go across
+  static const _thumbMin = 180.0;
+
+  /// one line of [s] × [k] at the system text size, so a larger font isn't shrunk back to fit
+  double _line(TextStyle s, double k) => MediaQuery.textScalerOf(context).scale(s.fontSize! * k) * s.height!;
 
   /// nothing to show: an icon in a circle, a title, a line
   Widget _empty(double k, bool none) => Center(
@@ -437,11 +439,11 @@ class _GalleryViewState extends State<GalleryView> {
       );
 
   /// a small dark pill on a thumbnail
-  Widget _badge(String text, Color bg, double k, {Key? key, Color color = Rv.text}) => Container(
+  Widget _badge(String? text, Color bg, double k, {Key? key, Color color = Rv.text, IconData? icon}) => Container(
         key: key,
         padding: EdgeInsets.symmetric(horizontal: Rv.s8 * k, vertical: Rv.s4 * k),
         decoration: ShapeDecoration(color: bg, shape: const StadiumBorder()),
-        child: Text(text, style: rvScaled(Rv.chipText, k).copyWith(color: color)),
+        child: icon != null ? Icon(icon, color: color, size: Rv.chipText.fontSize! * k) : Text(text!, style: rvScaled(Rv.chipText, k).copyWith(color: color)),
       );
 
   Widget _card(Clip clip, DateTime now, double k) {
@@ -487,7 +489,7 @@ class _GalleryViewState extends State<GalleryView> {
                     left: inset, bottom: inset, child: _badge('⤓ in Videos', shade, k, key: ValueKey('inVideos_${clip.id}'), color: Rv.accent)),
               if (clip.hasAlert) Positioned(left: inset, top: inset, child: _badge('ALERT', Rv.red, k)),
               if (clip.starred)
-                Positioned(right: inset, top: inset, child: _badge('★', shade, k, key: ValueKey('star_${clip.id}'), color: const Color(0xFFFFC83D))),
+                Positioned(right: inset, top: inset, child: _badge(null, shade, k, key: ValueKey('star_${clip.id}'), color: const Color(0xFFFFC83D), icon: Icons.star_rounded)),
               if (_selecting)
                 Container(
                   color: selected ? const Color(0x333ADB6D) : const Color(0x33000000),
@@ -501,14 +503,14 @@ class _GalleryViewState extends State<GalleryView> {
             padding: EdgeInsets.fromLTRB(Rv.s12 * k, Rv.s12 * k, Rv.s12 * k, Rv.s12 * k),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(
-                  height: 22 * k,
+                  height: _line(Rv.headline, k),
                   child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(date.substring(0, split), style: rvScaled(Rv.headline, k)))),
               SizedBox(height: Rv.s2 * k),
               SizedBox(
-                height: 20 * k,
+                height: _line(Rv.subtitle, k),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,

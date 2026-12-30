@@ -2,8 +2,8 @@
 // cards, pill and circle controls, bold titles over a quieter line). Every screen, a phone, a tablet or a head unit,
 // takes its sizes from here, so the same thing is the same size everywhere.
 //
-// Values are points on a phone. A bigger screen (a head unit, a tablet) multiplies them by Rv.scale(context): the
-// shell sets it once (RvScale), so a card, a chip or a gap keeps its proportions from screen to screen.
+// Values are points on a phone. A bigger screen (a head unit, a tablet) multiplies them by Rv.scale(context), 1 to 1.3:
+// the shell sets it once (RvScale), so a card, a chip or a gap keeps its proportions from screen to screen.
 //
 // The driving view's overlays on the camera (speed, alerts, the path) keep the comma's own sizes: not from here.
 
@@ -15,7 +15,7 @@ class Rv {
   // -- spacing: a 4 pt grid; use these, never other numbers --
   static const double s2 = 2, s4 = 4, s8 = 8, s12 = 12, s16 = 16, s20 = 20, s24 = 24, s32 = 32, s40 = 40;
 
-  /// the screen's edge to its content, on every page
+  /// a page's sides to its content, on every page (and Rv.gap from the top of the page); the shell adds none
   static const double edge = s16;
 
   /// between cards in a list or grid
@@ -45,6 +45,12 @@ class Rv {
   static const double field = 52; // search, a text field, a list button
   static const double tabBar = 64; // the floating tab bar's height
   static const double icon = 24;
+  static const double logo = 56; // RiView's logo atop the menu column
+  static const double rail = 76; // the menu column's width, sideways (room for an 11 pt "last 1:00")
+  static const double statusBar = 60; // the status bar's height, sideways: a 44 pt target and s8 above and below
+  static const double listRow = 64; // a row in a list of places or results
+  /// the narrowest a card may be: a layout uses as many columns as fit cards this wide, and stacks below it
+  static const double cardMin = 320;
   static const double iconSmall = 18;
 
   // -- colours --
@@ -68,6 +74,7 @@ class Rv {
   static const TextStyle headline = TextStyle(color: text, fontSize: 17, fontWeight: FontWeight.w600, height: 1.25);
   static const TextStyle body = TextStyle(color: text, fontSize: 15, fontWeight: FontWeight.w400, height: 1.3);
   static const TextStyle subtitle = TextStyle(color: text2, fontSize: 15, fontWeight: FontWeight.w400, height: 1.3);
+  static const TextStyle caption = TextStyle(color: text2, fontSize: 13, fontWeight: FontWeight.w400, height: 1.3);
   static const TextStyle label = TextStyle(color: text3, fontSize: 11, fontWeight: FontWeight.w700, height: 1.0, letterSpacing: 0.8);
   static const TextStyle figure =
       TextStyle(color: text, fontSize: 20, fontWeight: FontWeight.w600, height: 1.0, fontFeatures: [FontFeature.tabularFigures()]);
@@ -86,15 +93,16 @@ class Rv {
       BoxDecoration(color: card, borderRadius: BorderRadius.circular(r * k), border: Border.all(color: line));
 }
 
-/// the shell's size multiplier for everything under it (Rv.scale): 1 on a phone; on a bigger screen its short side over
-/// a phone's (390 pt), within 1 to 1.6
+/// the shell's size multiplier for everything under it (Rv.scale), from the screen's size alone (a phone or not decides
+/// behaviour, never size). Logical pixels are already about the same physical size everywhere, so a bigger screen only
+/// gets a little more, for being seen from further away: 1 up to a 600 pt short side (phones, a 1024x600 head unit),
+/// then in proportion to the screen, at most 1.3
 class RvScale extends InheritedWidget {
   final double scale;
 
   const RvScale({super.key, required this.scale, required super.child});
 
-  /// for a screen of [size]; [phone]: as isPhoneScreen
-  static double forScreen(Size size, {required bool phone}) => phone ? 1 : (size.shortestSide / 390).clamp(1.0, 1.6);
+  static double forScreen(Size size) => (size.shortestSide / 600).clamp(1.0, 1.3);
 
   @override
   bool updateShouldNotify(RvScale oldWidget) => scale != oldWidget.scale;

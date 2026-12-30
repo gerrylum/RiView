@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<!-- RiView device sandbox: the comma-served app framed at a device's logical size (dp / pt), turnable.
+     Served by the comma beside the app (https://comma-8e060be6.local:5443/sandbox.html), so it frames the app from its
+     own address: a page opened from disk is refused by the browser (the comma's own certificate, local network rules).
+     The app sizes itself from the frame's size, as on the device; notches and home bars are not emulated. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RiView sandbox</title>
+<style>
+  :root { color-scheme: dark; font: 14px system-ui, sans-serif; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #1a1b1e; color: #ddd; }
+  header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 14px; background: #0e0f10; border-bottom: 1px solid #2a2c30; }
+  header button, header input { background: #2a2c30; color: #fff; border: 1px solid #34363a; border-radius: 999px; padding: 6px 14px; font: inherit; cursor: pointer; }
+  header button[aria-pressed="true"] { background: #3adb6d; color: #0e0f10; border-color: #3adb6d; font-weight: 600; }
+  header input { cursor: text; width: 260px; }
+  #info { margin-left: auto; color: #8c8e92; font-variant-numeric: tabular-nums; }
+  main { flex: 1; display: grid; place-items: center; overflow: hidden; }
+  #device { background: #000; border: 10px solid #000; border-radius: 28px; box-shadow: 0 0 0 2px #3a3c40, 0 20px 60px #0008; transform-origin: center; }
+  #device.headunit { border-radius: 10px; border-width: 18px; }
+  iframe { display: block; border: 0; background: #0e0f10; border-radius: 18px; }
+  #device.headunit iframe { border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <span id="presets"></span>
+  <button id="rotate" title="Turn (R)">⟳ Rotate</button>
+  <button id="reload" title="Reload the app">Reload</button>
+  <input id="url" aria-label="RiView URL" value="https://comma-8e060be6.local:5443/">
+  <span id="info"></span>
+</header>
+<main><div id="device"><iframe id="app" title="RiView"></iframe></div></main>
+<script>
+// logical sizes, held upright (width < height) except head units, which sit sideways
+const presets = [
+  { name: 'Rivian (EVPlay)', w: 1024, h: 600, headunit: true, note: 'as EVPlay draws it on the 15.6" centre display (from the photos)' },
+  { name: 'Rivian 1080p', w: 1920, h: 1080, headunit: true, note: 'the 15.6" panel at full resolution, 1:1' },
+  { name: 'Fold 8 open', w: 704, h: 933 },
+  { name: 'Fold 8 closed', w: 411, h: 960, note: 'cover screen, estimated from the Fold 7' },
+  { name: 'iPhone Duo open', w: 669, h: 951 },
+  { name: 'iPhone Duo closed', w: 382, h: 830 },
+  { name: 'iPhone 16 Plus', w: 430, h: 932 },
+];
+const $ = (id) => document.getElementById(id);
+const saved = JSON.parse(localStorage.getItem('riviewSandbox') || '{}');
+let current = presets.find((p) => p.name === saved.preset) ?? presets[0];
+let turned = saved.turned ?? false;
+// served by the comma: the app beside it
+if (location.protocol.startsWith('http')) $('url').value = location.origin + '/';
+if (saved.url) $('url').value = saved.url;
+
+for (const p of presets) {
+  const b = document.createElement('button');
+  b.textContent = p.name;
+  b.title = p.note ?? `${p.w}×${p.h}`;
+  // a head unit and a phone are told apart at load (the address): switching between them reloads the app
+  b.onclick = () => { const was = !!current.headunit; current = p; turned = false; layout(); if (was !== !!p.headunit) load(); };
+  p.button = b;
+  $('presets').append(b);
+}
+
+function layout() {
+  const [w, h] = turned ? [current.h, current.w] : [current.w, current.h];
+  const app = $('app'), device = $('device');
+  app.style.width = w + 'px';
+  app.style.height = h + 'px';
+  device.classList.toggle('headunit', !!current.headunit);
+  // the whole device shrunk to fit the window; the app still sees its real size
+  const pad = 40, frame = current.headunit ? 36 : 20, main = document.querySelector('main');
+  const k = Math.min(1, (main.clientWidth - pad) / (w + frame), (main.clientHeight - pad) / (h + frame));
+  device.style.transform = `scale(${k})`;
+  for (const p of presets) p.button.setAttribute('aria-pressed', p === current);
+  $('info').textContent = `${w} × ${h} · shown at ${Math.round(k * 100)}%`;
+  localStorage.setItem('riviewSandbox', JSON.stringify({ preset: current.name, turned, url: $('url').value }));
+}
+
+// the app is told what this frame is, not left to read the browser's own: on an iPhone every frame would be a phone
+function load() {
+  const u = new URL($('url').value);
+  u.searchParams.set('device', current.headunit ? 'headunit' : 'phone');
+  $('app').src = u.href;
+}
+$('rotate').onclick = () => { turned = !turned; layout(); };
+$('reload').onclick = load;
+$('url').onchange = () => { layout(); load(); };
+addEventListener('keydown', (e) => { if (e.key === 'r' && e.target.tagName !== 'INPUT') $('rotate').click(); });
+addEventListener('resize', layout);
+layout();
+load();
+</script>
+</body>
+</html>

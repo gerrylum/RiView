@@ -1,9 +1,7 @@
 // status bar along the bottom, under the camera: the clock and the comma's own figures
 // (the block that sat in the Detailed layout's top right corner)
 //
-// sizes are in the redesign mockup's pixels (a 1920x1000 screen), scaled by `unit`
-
-import 'dart:math' show max;
+// every size is an Rv token times Rv.scale(context), the same bar on a phone, a tablet or a head unit
 
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/onroad/clock_renderer.dart';
@@ -13,12 +11,6 @@ import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
 
-/// height of the bar in mockup pixels
-const statusBarHeight = 84.0;
-
-/// the bar's height across [width]: two rows of four, and taller, when one row doesn't fit
-double statusBarHeightFor(double width, double unit, {required bool phone}) =>
-    max(statusBarHeight * unit * (!phone && width < 1200 * unit ? 1.5 : 1), 56.0);
 
 const _good = Rv.accent;
 const _warn = Rv.orange;
@@ -26,9 +18,6 @@ const _noValue = '–';
 
 /// Details on: a green wash behind a green label
 const _onFill = Color(0x263ADB6D);
-
-/// a phone's caps label over a figure (the upright grid, and the bar sideways)
-const _capsLabel = Rv.label;
 
 /// the figures in the bar, left to right, as (label, value, colour)
 List<(String, String, Color)> statusBarFigures(UIState st) {
@@ -45,24 +34,61 @@ List<(String, String, Color)> statusBarFigures(UIState st) {
   ];
 }
 
+/// the eight cells as (caps label, value), the clock first and Wi-Fi fifth: the bar's and the grid's
+List<(String, Widget)> _cells(UIState st, ClockMode clockMode, double k) {
+  final value = Rv.figure.copyWith(fontSize: Rv.figure.fontSize! * k);
+  Widget figure((String, String, Color) f) => Text(f.$2, style: value.copyWith(color: f.$3));
+  final figures = statusBarFigures(st);
+  return [
+    (
+      'TIME',
+      ClockText(
+        key: const ValueKey('statusBarClock'),
+        mode: clockMode,
+        style: value,
+        suffixStyle: Rv.label.copyWith(color: Rv.text2, fontWeight: FontWeight.w600, letterSpacing: 0, fontSize: Rv.label.fontSize! * k),
+        suffixGap: Rv.s2 * k,
+      )
+    ),
+    for (final f in figures.take(3)) (f.$1, figure(f)),
+    ('WI-FI', _signal(networkBars(st.networkStrength), k)),
+    for (final f in figures.skip(3)) (f.$1, figure(f)),
+  ];
+}
+
+Widget _label(String text, double k) => Text(text, maxLines: 1, style: Rv.label.copyWith(fontSize: Rv.label.fontSize! * k));
+
+/// the four signal bars
+Widget _signal(int bars, double k) => Row(
+      key: const ValueKey('statusBarWifi'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        for (var i = 0; i < 4; i++) ...[
+          if (i > 0) SizedBox(width: Rv.s2 * k),
+          Container(
+            width: Rv.s4 * k,
+            height: (Rv.s2 + (i + 1) * Rv.s4) * k,
+            decoration: BoxDecoration(color: i < bars ? _good : Rv.dotOff, borderRadius: BorderRadius.circular(1 * k)),
+          ),
+        ],
+      ],
+    );
+
 class StatusBar extends StatelessWidget {
   final UIState uiState;
   final ClockMode clockMode;
-  final double unit;
 
   /// the Details switch, first on the left where a driver's thumb finds it; null (off the Road
   /// screen): its spot is kept empty, so the figures and the bar's height don't move between pages
   final VoidCallback? onDetails;
   final bool detailsOn;
-
-  /// a phone sideways: in iOS points, as the upright grid (11 pt labels over 20 pt figures), one row
   final bool phone;
 
   const StatusBar({
     super.key,
     required this.uiState,
     required this.clockMode,
-    required this.unit,
     this.onDetails,
     this.detailsOn = false,
     this.phone = false,
@@ -70,174 +96,80 @@ class StatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
-        // too narrow for one row: two rows of four
-        final twoRows = !phone && c.maxWidth < 1200 * unit;
-        return _bar(twoRows);
-      });
-
-  Widget _bar(bool twoRows) {
-    return Container(
-      key: const ValueKey('statusBar'),
-      // with the Details switch, tall enough to tap
-      height: max(statusBarHeight * unit * (twoRows ? 1.5 : 1), 56.0), // statusBarHeightFor
-      color: Rv.bg,
-      // a phone: lined up with the camera and cards, and the Details button clear of the bar's top and bottom
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      // the figures change a few times a second at most; no need to rebuild on every frame
-      child: ThrottledByVersion(
-        state: uiState,
-        builder: (_) {
-          final figures = statusBarFigures(uiState);
-          final cells = phone
-              ? <Widget>[
-                  _stacked('TIME', ClockText(
-                    key: const ValueKey('statusBarClock'),
-                    mode: clockMode,
-                    style: StatusGrid._value,
-                    suffixStyle: StatusGrid._suffix,
-                    suffixGap: 2,
-                  )),
-                  for (final (label, v, color) in figures.take(3)) _stacked(label, Text(v, style: StatusGrid._value.copyWith(color: color))),
-                  _stacked('WI-FI', StatusGrid._signal(networkBars(uiState.networkStrength)), key: const ValueKey('statusBarWifi')),
-                  for (final (label, v, color) in figures.skip(3)) _stacked(label, Text(v, style: StatusGrid._value.copyWith(color: color))),
-                ]
-              : <Widget>[
-            ClockText(
-              key: const ValueKey('statusBarClock'),
-              mode: clockMode,
-              style: Rv.figure.copyWith(fontSize: 32 * unit, fontWeight: FontWeight.w700),
-              suffixStyle: Rv.label.copyWith(color: Rv.text2, fontSize: 18 * unit),
-              suffixGap: 6 * unit,
-            ),
-            for (final (label, value, color) in figures.take(3)) _figure(label, value, color),
-            _wifi(networkBars(uiState.networkStrength)),
-            for (final (label, value, color) in figures.skip(3)) _figure(label, value, color),
-          ];
-          Widget row(List<Widget> cells) => Row(
-                children: [
-                  for (var i = 0; i < cells.length; i++) ...[
-                    if (i > 0) _divider(),
-                    Expanded(
-                        child: Padding(
-                            // a phone's bar is tight beside the Details button: keep figures off the dividers
-                            padding: EdgeInsets.symmetric(horizontal: 6 * unit),
-                            child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: cells[i])))),
-                  ],
+        final k = Rv.scale(context);
+        Widget divider() => Container(width: 1, height: Rv.chip * k, color: Rv.line);
+        return Container(
+          key: const ValueKey('statusBar'),
+          height: Rv.statusBar * k,
+          color: Rv.bg,
+          // Rv.statusBar is a 44 pt Details button and s8 above and below
+          padding: EdgeInsets.symmetric(horizontal: Rv.s8 * k, vertical: Rv.s8 * k),
+          // the figures change a few times a second at most; no need to rebuild on every frame
+          child: ThrottledByVersion(
+            state: uiState,
+            builder: (_) {
+              final cells = _cells(uiState, clockMode, k);
+              final details = onDetails;
+              return Row(children: [
+                Visibility(
+                  visible: details != null,
+                  maintainSize: true,
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: DetailsButton(on: detailsOn, onTap: details ?? () {}, phone: phone),
+                ),
+                SizedBox(width: Rv.s12 * k),
+                for (final (label, value) in cells) ...[
+                  divider(),
+                  Expanded(
+                      child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: Rv.s4 * k),
+                          // a last-resort guard (a long clock format); ~90 pt cells fit every figure at 11/20 pt
+                          child: Center(
+                              child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [_label(label, k), SizedBox(height: Rv.s4 * k), value],
+                                  ))))),
                 ],
-              );
-          final rows = twoRows
-              ? Column(children: [Expanded(child: row(cells.sublist(0, 4))), Expanded(child: row(cells.sublist(4)))])
-              : row(cells);
-          final details = onDetails;
-          return Row(children: [
-            Visibility(
-              visible: details != null,
-              maintainSize: true,
-              maintainAnimation: true,
-              maintainState: true,
-              child: DetailsButton(on: detailsOn, onTap: details ?? () {}, unit: unit, phone: phone),
-            ),
-            SizedBox(width: phone ? 8 : 12 * unit),
-            _divider(),
-            Expanded(child: rows),
-          ]);
-        },
-      ),
-    );
-  }
-
-  Widget _divider() => Container(width: 1, height: phone ? 32 : 34 * unit, color: Rv.line);
-
-  Widget _stacked(String label, Widget value, {Key? key}) => Column(
-        key: key,
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [Text(label, maxLines: 1, style: _capsLabel), const SizedBox(height: Rv.s4), value],
-      );
-
-  Widget _figure(String label, String value, Color color) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        Text(label,
-            style: Rv.label.copyWith(fontSize: 19 * unit, letterSpacing: 0.8 * unit)),
-        SizedBox(width: 10 * unit),
-        Text(
-          value,
-          style: Rv.figure.copyWith(color: color, fontSize: 27 * unit),
-        ),
-      ],
-    );
-  }
-
-  Widget _wifi(int bars) {
-    return Row(
-      key: const ValueKey('statusBarWifi'),
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Text('WI-FI',
-            style: Rv.label.copyWith(fontSize: 19 * unit, letterSpacing: 0.8 * unit)),
-        SizedBox(width: 10 * unit),
-        _bars(bars, 1),
-      ],
-    );
-  }
-
-  /// the four signal bars, [k] times their size in the bar
-  Widget _bars(int bars, double k) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        for (var i = 0; i < 4; i++) ...[
-          if (i > 0) SizedBox(width: 3 * k * unit),
-          Container(
-            width: 8 * k * unit,
-            height: (8 + i * 6) * k * unit,
-            decoration: BoxDecoration(
-              color: i < bars ? _good : Rv.dotOff,
-              borderRadius: BorderRadius.circular(2 * unit),
-            ),
+              ]);
+            },
           ),
-        ],
-      ],
-    );
-  }
+        );
+      });
 }
 
 /// Details on and off: first on the left of the comma's figures, which stay in view either way
 class DetailsButton extends StatelessWidget {
   final bool on;
   final VoidCallback onTap;
-  final double unit;
-
-  /// a phone: in iOS points, as the upright Details row (a 15 pt label)
   final bool phone;
 
-  const DetailsButton({super.key, required this.on, required this.onTap, required this.unit, this.phone = false});
+  const DetailsButton({super.key, required this.on, required this.onTap, this.phone = false});
 
   @override
   Widget build(BuildContext context) {
+    final k = Rv.scale(context);
     final color = on ? _good : Rv.text;
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard * k));
     return Material(
       // a pill even when off: a quiet card fill; on, a green tint, with a green label
       color: on ? _onFill : Rv.card,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard), side: BorderSide(color: on ? _onFill : Rv.line)),
+      shape: shape.copyWith(side: BorderSide(color: on ? _onFill : Rv.line)),
       child: InkWell(
         key: const ValueKey('statusDetails'),
-        customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard)),
+        customBorder: shape,
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: Rv.touch),
-          padding: EdgeInsets.symmetric(horizontal: phone ? Rv.s16 : 20 * unit),
+          constraints: BoxConstraints(minHeight: Rv.touch * k),
+          padding: EdgeInsets.symmetric(horizontal: Rv.s16 * k),
           // as wide as its label: it sits on the left, not across the screen
           child: Align(widthFactor: 1, child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.insights, color: color, size: phone ? Rv.iconSmall : 30 * unit),
-            SizedBox(width: phone ? Rv.s8 : 10 * unit),
-            Text('Details', style: Rv.headline.copyWith(color: color, fontSize: phone ? 15 : 24 * unit, height: 1.0)),
+            Icon(Icons.insights, color: color, size: Rv.icon * k),
+            SizedBox(width: Rv.s8 * k),
+            Text('Details', style: Rv.headline.copyWith(color: color, fontSize: Rv.headline.fontSize! * k, height: 1.0)),
           ])),
         ),
       ),
@@ -245,74 +177,45 @@ class DetailsButton extends StatelessWidget {
   }
 }
 
-/// the comma's figures as a 4 x 2 grid of tiles (a phone held upright), in iOS points:
-/// 11 pt labels over 20 pt values
+/// the comma's figures as a 4 x 2 grid of tiles (a phone held upright): 11 pt labels over 20 pt values
 class StatusGrid extends StatelessWidget {
   final UIState uiState;
   final ClockMode clockMode;
 
-  /// 52 pt tiles; 44 on a short phone, where the camera needs the room
+  /// a tile's height, as the shell keeps it (already × k): Rv.circle, or Rv.touch on a short phone
   final double tileHeight;
 
-  const StatusGrid({super.key, required this.uiState, required this.clockMode, this.tileHeight = 52});
-
-  static const _value = Rv.figure;
-  static const _suffix = TextStyle(color: Rv.text2, fontSize: 11, fontWeight: FontWeight.w600, height: 1.0);
+  const StatusGrid({super.key, required this.uiState, required this.clockMode, this.tileHeight = Rv.circle});
 
   @override
   Widget build(BuildContext context) {
+    final k = Rv.scale(context);
     return ThrottledByVersion(
       key: const ValueKey('statusBar'),
       state: uiState,
       builder: (_) {
-        final figures = statusBarFigures(uiState);
-        final cells = <(String, Widget)>[
-          (
-            'TIME',
-            ClockText(
-              key: const ValueKey('statusBarClock'),
-              mode: clockMode,
-              style: _value,
-              suffixStyle: _suffix,
-              suffixGap: 2,
-            )
-          ),
-          for (final (label, v, color) in figures.take(3)) (label, Text(v, style: _value.copyWith(color: color))),
-          ('WI-FI', _signal(networkBars(uiState.networkStrength))),
-          for (final (label, v, color) in figures.skip(3)) (label, Text(v, style: _value.copyWith(color: color))),
-        ];
+        final cells = _cells(uiState, clockMode, k);
         Widget tile((String, Widget) cell) => Expanded(
               child: Container(
-                // two rows and an 8 gap: the height the shell keeps for the grid
+                // two rows and an s8 gap: the height the shell keeps for the grid
                 height: tileHeight,
-                padding: const EdgeInsets.symmetric(horizontal: Rv.s12),
+                padding: EdgeInsets.symmetric(horizontal: Rv.s12 * k),
                 decoration: BoxDecoration(
-                    color: Rv.card, borderRadius: BorderRadius.circular(Rv.rCard), border: Border.all(color: Rv.line)),
+                    color: Rv.card, borderRadius: BorderRadius.circular(Rv.rCard * k), border: Border.all(color: Rv.line)),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Text(cell.$1, maxLines: 1, style: _capsLabel),
-                  SizedBox(height: tileHeight < 52 ? 2 : Rv.s8 - 2),
+                  _label(cell.$1, k),
+                  SizedBox(height: (tileHeight < Rv.circle * k ? Rv.s2 : Rv.s8 - Rv.s2) * k),
                   FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: cell.$2),
                 ]),
               ),
             );
         Widget row(int from) => Row(children: [
-              for (var i = from; i < from + 4; i++) ...[if (i > from) const SizedBox(width: Rv.s8), tile(cells[i])],
+              for (var i = from; i < from + 4; i++) ...[if (i > from) SizedBox(width: Rv.s8 * k), tile(cells[i])],
             ]);
-        return Column(mainAxisSize: MainAxisSize.min, children: [row(0), const SizedBox(height: Rv.s8), row(4)]);
+        return Column(mainAxisSize: MainAxisSize.min, children: [row(0), SizedBox(height: Rv.s8 * k), row(4)]);
       },
     );
   }
-
-  static Widget _signal(int bars) => Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-        for (var i = 0; i < 4; i++) ...[
-          if (i > 0) const SizedBox(width: 2),
-          Container(
-            width: 4,
-            height: 6.0 + i * 4,
-            decoration: BoxDecoration(color: i < bars ? _good : Rv.dotOff, borderRadius: BorderRadius.circular(1)),
-          ),
-        ],
-      ]);
 }
 
 /// Details on and off as a full-width row under the figures (a phone held upright): the
@@ -325,25 +228,26 @@ class DetailsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final k = Rv.scale(context);
     final color = on ? _good : Rv.text;
     return Material(
       color: on ? _onFill : Rv.card,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard), side: BorderSide(color: on ? _onFill : Rv.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard * k), side: BorderSide(color: on ? _onFill : Rv.line)),
       child: InkWell(
         key: const ValueKey('statusDetails'),
-        customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard)),
+        customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rCard * k)),
         onTap: onTap,
         child: SizedBox(
-          // Rv.touch, not Rv.field: the shell keeps 44 pt for this row (app_shell's `below`)
-          height: Rv.touch,
+          // Rv.touch, not Rv.field: the shell keeps Rv.touch * k for this row (app_shell's `below`)
+          height: Rv.touch * k,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Rv.s20),
+            padding: EdgeInsets.symmetric(horizontal: Rv.s20 * k),
             child: Row(children: [
-              Icon(Icons.insights, color: color, size: Rv.icon),
-              const SizedBox(width: Rv.s12),
-              Text('Details', style: Rv.headline.copyWith(color: color)),
+              Icon(Icons.insights, color: color, size: Rv.icon * k),
+              SizedBox(width: Rv.s12 * k),
+              Text('Details', style: Rv.headline.copyWith(color: color, fontSize: Rv.headline.fontSize! * k)),
               const Spacer(),
-              Icon(on ? Icons.expand_less : Icons.expand_more, color: on ? _good : Rv.text3, size: Rv.icon),
+              Icon(on ? Icons.expand_less : Icons.expand_more, color: on ? _good : Rv.text3, size: Rv.icon * k),
             ]),
           ),
         ),

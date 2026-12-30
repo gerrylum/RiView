@@ -277,6 +277,10 @@ void main() {
         expect(tester.takeException(), isNull, reason: '${w}x$h DRIVE');
         await tester.pumpWidget(MaterialApp(home: Scaffold(body: TruckView(uiState: st, phone: phone))));
         final truck = [at('truckCard_BATTERY & RANGE'), at('truckCard_TIRES'), at('truckCard_LOAD & EFFICIENCY'), at('truckCard_POWER SPLIT'), at('truckCard_CLIMATE & TRUCK')];
+        // the grid is the full camera's area exactly: no margin inside the camera's border
+        final area = tester.getRect(find.byType(TruckView));
+        expect(truck[0].topLeft, area.topLeft, reason: '${w}x$h');
+        expect(truck[4].bottomRight, area.bottomRight, reason: '${w}x$h');
         for (var i = 0; i < drive.length; i++) {
           expect(truck[i].left, closeTo(drive[i].left, 0.5), reason: '${w}x$h #$i');
           expect(truck[i].width, closeTo(drive[i].width, 0.5), reason: '${w}x$h #$i');
@@ -295,7 +299,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           resizeToAvoidBottomInset: false,
-          body: NavigateView(uiState: st, settings: AppSettings(), unit: w / 1770, tiles: false, send: (d) async => true, onClose: () {}),
+          body: NavigateView(uiState: st, settings: AppSettings(), tiles: false, send: (d) async => true, onClose: () {}),
         ),
       ));
       await tester.pump();

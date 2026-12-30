@@ -69,13 +69,6 @@ void main() {
     expect(FollowingGapPainter.xFor(5, 300), 300);
   });
 
-  test('unit fits the camera area', () {
-    expect(detailsUnit(const Size(detailsRefWidth, detailsRefHeight)), 1.0);
-    expect(detailsUnit(const Size(1770, 458)), closeTo(0.5, 1e-9));  // limited by height
-    // upright (a phone): the camera window spans the width
-    expect(detailsUnit(const Size(370, 700)), closeTo(0.5, 1e-9));
-  });
-
   group('screen', () {
     for (final (w, h) in const [(1920.0, 1000.0), (1920.0, 1080.0), (1920.0, 720.0), (1280.0, 480.0), (1024.0, 600.0)]) {
       testWidgets('four cards and the camera window at ${w.toInt()}x${h.toInt()}', (tester) async {
@@ -92,7 +85,7 @@ void main() {
       });
     }
 
-    testWidgets('one grid of three columns: the camera, top right, over the third, edges in line with the cards', (tester) async {
+    testWidgets("one grid: the camera top right in the full camera's shape, the card under it as wide, no margin", (tester) async {
       _screen(tester, 1770, 916);
       await tester.pumpWidget(_details(createMockUIState()));
       final cam = tester.getRect(find.byKey(const ValueKey('detailsCamera')));
@@ -100,15 +93,18 @@ void main() {
       final longitudinal = tester.getRect(find.byKey(const ValueKey('detailsCard_LONGITUDINAL')));
       final lead = tester.getRect(find.byKey(const ValueKey('detailsCard_LEAD')));
       final road = tester.getRect(find.byKey(const ValueKey('detailsCard_DRIVER & ROAD')));
-      // the page's padding is a token (Rv.s8), as TRUCK's
-      expect(cam.right, closeTo(1770 - 8, 0.5));
-      expect(cam.top, closeTo(8, 0.5));
+      // the cards' outer edges are the full camera's: its border runs along the area's edge
+      expect(steering.topLeft, Offset.zero);
+      expect(cam.right, closeTo(1770, 0.5));
+      expect(road.bottomRight, const Offset(1770, 916));
+      // the same picture as the full camera, smaller, filling its row's height
+      expect(cam.width / cam.height, closeTo(1770 / 916, 0.01));
+      expect(cam.height, closeTo(steering.height, 0.5));
       expect(cam.left, closeTo(road.left, 0.5));
       expect(cam.right, closeTo(road.right, 0.5));
       expect(steering.left, closeTo(longitudinal.left, 0.5));
       expect(steering.right, closeTo(lead.right, 0.5));
       expect(longitudinal.width, closeTo(lead.width, 0.5));
-      expect(lead.width, closeTo(road.width, 0.5));
     });
 
     testWidgets('no lead: dashes in the lead card', (tester) async {

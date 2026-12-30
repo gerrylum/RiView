@@ -5,6 +5,8 @@
 // sections show is chosen in Settings > Display. The menu column and the status bar
 // around it belong to the app shell (shell/app_shell.dart)
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -80,7 +82,30 @@ class AugmentedRoadView extends StatefulWidget {
   State<AugmentedRoadView> createState() => _AugmentedRoadViewState();
 }
 
+/// how long after launch the connecting card waits: a normal start connects in well under a second, and the card
+/// flashing between the loading screen and the road view looked like a glitch. Tests set it to zero
+Duration connectingGrace = const Duration(seconds: 2);
+
+/// time since the app started (the first road view built)
+final _sinceLaunch = Stopwatch()..start();
+
 class _AugmentedRoadViewState extends State<AugmentedRoadView> {
+  Timer? _graceEnds;
+
+  bool get _inGrace => _sinceLaunch.elapsed < connectingGrace;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_inGrace) _graceEnds = Timer(connectingGrace - _sinceLaunch.elapsed, () => mounted ? setState(() {}) : null);
+  }
+
+  @override
+  void dispose() {
+    _graceEnds?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -171,7 +196,7 @@ class _AugmentedRoadViewState extends State<AugmentedRoadView> {
 
               // connecting overlay: a circle icon, the title and build, the log in a card, and two pill buttons;
               // over Details nearly opaque so the cards don't show through
-              if (!widget.uiState.isConnected)
+              if (!widget.uiState.isConnected && !_inGrace)
                 Container(
                   color: widget.details ? const Color(0xF2000000) : const Color(0xD9000000),
                   alignment: Alignment.center,

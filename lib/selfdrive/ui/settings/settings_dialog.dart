@@ -4,7 +4,6 @@
 
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/settings/settings_page.dart';
-import 'package:opview/selfdrive/ui/shell/app_shell.dart' show shellUnit;
 import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 import 'package:opview/services/app_settings.dart';
@@ -38,26 +37,29 @@ Future<void> showSettingsDialog(
       child: LayoutBuilder(
         builder: (context, constraints) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-          child: SettingsPage(
-            settings: settings,
-            uiState: state,
-            unit: shellUnit(constraints.biggest),
-            updater: updater ?? appUpdater,
-            recorder: recorder,
-            host: host,
-            hostIsManual: hostIsManual,
-            onChangeHost: onChangeHost == null
-                ? null
-                : () {
-                    Navigator.of(dialogContext).pop();
-                    onChangeHost();
-                  },
-            onReconnect: onReconnect,
-            checkMapKey: checkMapKey,
-            findPlaces: findPlaces,
-            build: build,
-            initial: initial,
-            onDone: () => Navigator.of(dialogContext).pop(),
+          // a route of its own, outside the shell's RvScale: the same scale for this screen
+          child: RvScale(
+            scale: RvScale.forScreen(MediaQuery.sizeOf(context)),
+            child: SettingsPage(
+              settings: settings,
+              uiState: state,
+              updater: updater ?? appUpdater,
+              recorder: recorder,
+              host: host,
+              hostIsManual: hostIsManual,
+              onChangeHost: onChangeHost == null
+                  ? null
+                  : () {
+                      Navigator.of(dialogContext).pop();
+                      onChangeHost();
+                    },
+              onReconnect: onReconnect,
+              checkMapKey: checkMapKey,
+              findPlaces: findPlaces,
+              build: build,
+              initial: initial,
+              onDone: () => Navigator.of(dialogContext).pop(),
+            ),
           ),
         ),
       ),

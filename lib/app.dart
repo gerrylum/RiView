@@ -198,15 +198,18 @@ class LifecycleReconnect {
 
 /// the app's look for what Flutter draws by default (popups, their buttons and fields, notes, switches): the Rv
 /// tokens (style/rv.dart), so a dialog is a big-cornered card, a button or a field a pill, the same on every device
-final riviewTheme = () {
+final riviewTheme = riviewThemeFor(1);
+
+/// riviewTheme with every size times [k] (Rv.scale): the shell's own, so its popups match the screen they are on
+ThemeData riviewThemeFor(double k) {
   final pill = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rPill));
   final fieldBorder = OutlineInputBorder(borderRadius: BorderRadius.circular(Rv.rPill), borderSide: BorderSide.none);
   final base = ThemeData.dark(useMaterial3: true);
   // from the app's own type, so popups use the same font as everything else
   final type = base.textTheme;
-  final label = type.labelLarge!.copyWith(fontSize: 15, fontWeight: FontWeight.w600, letterSpacing: 0.1);
-  const buttonSize = Size(88, Rv.field);
-  const buttonPad = EdgeInsets.symmetric(horizontal: Rv.s24);
+  final label = type.labelLarge!.copyWith(fontSize: 15 * k, fontWeight: FontWeight.w600, letterSpacing: 0.1);
+  final buttonSize = Size(88 * k, Rv.field * k);
+  final buttonPad = EdgeInsets.symmetric(horizontal: Rv.s24 * k);
   return base.copyWith(
     scaffoldBackgroundColor: Rv.bg,
     colorScheme: base.colorScheme.copyWith(
@@ -215,12 +218,12 @@ final riviewTheme = () {
       backgroundColor: Rv.card,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rSheet), side: const BorderSide(color: Rv.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.rSheet * k), side: const BorderSide(color: Rv.line)),
       barrierColor: const Color(0x99000000),
-      insetPadding: const EdgeInsets.all(Rv.s24),
-      titleTextStyle: type.titleLarge!.merge(Rv.title),
-      contentTextStyle: type.bodyMedium!.merge(Rv.subtitle),
-      actionsPadding: const EdgeInsets.fromLTRB(Rv.s24, Rv.s8, Rv.s24, Rv.s24),
+      insetPadding: EdgeInsets.all(Rv.s24 * k),
+      titleTextStyle: type.titleLarge!.merge(Rv.title).copyWith(fontSize: Rv.title.fontSize! * k),
+      contentTextStyle: type.bodyMedium!.merge(Rv.subtitle).copyWith(fontSize: Rv.subtitle.fontSize! * k),
+      actionsPadding: EdgeInsets.fromLTRB(Rv.s24 * k, Rv.s8 * k, Rv.s24 * k, Rv.s24 * k),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
@@ -247,7 +250,7 @@ final riviewTheme = () {
       fillColor: Rv.raised,
       hintStyle: const TextStyle(color: Rv.text3),
       labelStyle: const TextStyle(color: Rv.text2),
-      contentPadding: const EdgeInsets.symmetric(horizontal: Rv.s20, vertical: Rv.s16),
+      contentPadding: EdgeInsets.symmetric(horizontal: Rv.s20 * k, vertical: Rv.s16 * k),
       border: fieldBorder,
       enabledBorder: fieldBorder,
       focusedBorder: fieldBorder.copyWith(borderSide: const BorderSide(color: Rv.accent, width: 1.5)),
@@ -261,11 +264,11 @@ final riviewTheme = () {
     ),
     sliderTheme: SliderThemeData(
         activeTrackColor: Rv.accent, inactiveTrackColor: Rv.raised, thumbColor: Rv.text, overlayColor: Rv.accent.withValues(alpha: 0.15)),
-    bottomSheetTheme: const BottomSheetThemeData(
+    bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: Rv.card,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Rv.rSheet))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Rv.rSheet * k))),
     ),
     // a short note floats as a pill over the screen, not a bar along the bottom edge
     snackBarTheme: SnackBarThemeData(
@@ -273,9 +276,9 @@ final riviewTheme = () {
       backgroundColor: Rv.raised,
       elevation: 0,
       shape: StadiumBorder(side: const BorderSide(color: Rv.line)),
-      contentTextStyle: type.bodyMedium!.merge(Rv.body).copyWith(fontWeight: FontWeight.w500),
+      contentTextStyle: type.bodyMedium!.merge(Rv.body).copyWith(fontSize: Rv.body.fontSize! * k, fontWeight: FontWeight.w500),
       actionTextColor: Rv.accent,
-      insetPadding: const EdgeInsets.fromLTRB(Rv.edge, 0, Rv.edge, Rv.edge),
+      insetPadding: EdgeInsets.fromLTRB(Rv.edge * k, 0, Rv.edge * k, Rv.edge * k),
     ),
   );
-}();
+}

@@ -35,6 +35,7 @@ Map<String, dynamic> _plan({double limit = 40 / 3.6, double offset = 0, bool val
     };
 
 void main() {
+  connectingGrace = Duration.zero;  // the connecting card at once, not after launch's wait
   group('opviewParams', () {
     test('sets unit and toggles', () {
       final st = _withParams(metric: false, mode: 2, roadName: false, forceTorque: true);

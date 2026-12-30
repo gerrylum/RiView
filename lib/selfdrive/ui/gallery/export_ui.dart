@@ -3,11 +3,11 @@
 // Gallery app) and the picker when both versions are in Videos. Sizes are Rv tokens × Rv.scale
 
 import 'dart:async';
+import 'dart:math' show min;
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter/material.dart';
 import 'package:opview/selfdrive/ui/gallery/gallery_view.dart' show formatClipDate, galleryButton, galleryChip, rvScaled;
-import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/services/recorder/clip_export.dart';
@@ -71,12 +71,15 @@ Widget _sheet(double k, {required Key key, required List<Widget> children}) => D
       backgroundColor: Rv.card,
       insetPadding: EdgeInsets.symmetric(horizontal: Rv.edge * k, vertical: Rv.s24 * k),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Rv.around(Rv.s24) * k), side: const BorderSide(color: Rv.line)),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 560 * k),
-        // a short screen (a phone sideways) scrolls the sheet rather than cutting it
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(Rv.s24 * k),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      // narrow space: the whole width; wide: at most 60% of it
+      child: LayoutBuilder(
+        builder: (context, c) => ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: c.maxWidth < 2 * Rv.cardMin * k ? c.maxWidth : min(560 * k, c.maxWidth * 0.6)),
+          // a short screen (a phone sideways) scrolls the sheet rather than cutting it
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(Rv.s24 * k),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+          ),
         ),
       ),
     );
@@ -260,7 +263,15 @@ class _ExportNoteState extends State<ExportNote> {
         final j = exporter.job;
         // the iPhone's share sheet opens at once: no saving note before it
         final shown = j != null && (j.phase == ExportPhase.cancelled ? j.backedOut : !(kIsWeb && j.running));
-        return AnimatedSwitcher(
+        // gallery_view.dart gives the Gallery's width inside its margins: narrow, all of it; wide, half of it at the
+        // right. Sized here, outside the switcher, so the slide is a fraction of the note, not of the Gallery
+        final k = Rv.scale(context);
+        return LayoutBuilder(builder: (context, c) => Align(
+          alignment: Alignment.bottomRight,
+          heightFactor: 1,
+          child: SizedBox(
+            width: c.maxWidth < 2 * Rv.cardMin * k ? c.maxWidth : min(480 * k, c.maxWidth * 0.5),
+            child: AnimatedSwitcher(
           // a short slide in from the right with a fade, and back out the same way; none with Reduce Motion
           duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220),
           switchInCurve: Curves.easeOutCubic,
@@ -273,26 +284,23 @@ class _ExportNoteState extends State<ExportNote> {
               Stack(alignment: Alignment.bottomRight, fit: StackFit.passthrough, children: [...previous, if (current != null) current]),
           // one key per job: saving turns into saved in place, without sliding again
           child: shown ? KeyedSubtree(key: ObjectKey(j), child: _note(context, j)) : const SizedBox.shrink(),
-        );
+        ))));
       },
     );
   }
 
   Widget _note(BuildContext context, ExportJob j) {
     final k = Rv.scale(context);
-    final phone = isPhoneScreen(MediaQuery.sizeOf(context));
     final saved = j.phase == ExportPhase.done;
     final radius = BorderRadius.circular(Rv.rCard * k);
     return Container(
       key: const ValueKey('exportNote'),
-      // a phone: the Gallery's width inside its margins (gallery_view.dart places it)
-      width: phone ? null : 480 * k,
       padding: EdgeInsets.all(Rv.cardPad * k),
       decoration: BoxDecoration(
         color: saved ? _successFill : Rv.raised,
         borderRadius: radius,
         border: Border.all(color: saved ? _successEdge : Rv.line),
-        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 24)],
+        boxShadow: [BoxShadow(color: Colors.black54, blurRadius: Rv.s24 * k)],
       ),
       child: j.backedOut
           ? _notSaved(k)

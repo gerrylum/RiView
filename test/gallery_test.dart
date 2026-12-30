@@ -1,6 +1,7 @@
 // the Gallery and the clip player
 
 import 'dart:io';
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -10,7 +11,6 @@ import 'package:opview/selfdrive/ui/gallery/clip_player.dart';
 import 'package:opview/selfdrive/ui/gallery/export_ui.dart' show exportToastTime;
 import 'package:opview/selfdrive/ui/gallery/gallery_view.dart';
 import 'package:opview/selfdrive/ui/onroad/augmented_road_view.dart';
-import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart';
 import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
@@ -130,20 +130,40 @@ void main() {
 
   group('rail', () {
     for (final (badge, text) in [
-      (const BufferBadge(Duration(seconds: 60)), 'last 1:00'),
+      (const BufferBadge(Duration(seconds: 60)), '1:00'),  // the column: 'last' over '1:00'
       (const RecordingBadge(Duration(seconds: 134), Duration(minutes: 5)), '2:14'),
       (const SavedBadge(Duration(seconds: 134)), '✓ Saved'),
     ]) {
       testWidgets('Record shows $text', (tester) async {
         _screen(tester, 1920, 1000);
         await tester.pumpWidget(MaterialApp(
-          home: Scaffold(body: Row(children: [MenuRail(unit: 1, record: badge, onSelect: (_) {})])),
+          home: Scaffold(body: Row(children: [MenuRail(record: badge, onSelect: (_) {})])),
         ));
         expect(find.text(text), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
   });
+
+  // (a running clip's 'of 5:00' is wider than the column in the test font's square glyphs, so only these two here)
+  for (final badge in const <RecordBadge?>[null, BufferBadge(Duration(seconds: 60))]) {
+    testWidgets('the menu column: the same gap after every entry (Record badge: $badge)', (tester) async {
+      for (final (w, h) in const [(1024.0, 600.0), (1920.0, 1080.0), (852.0, 393.0)]) {
+        _screen(tester, w, h);
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: Row(children: [MenuRail(record: badge, onSelect: (_) {})]))));
+        // what shows: from the last line of an entry (its name, or Record's badge) to the next entry's icon
+        final tabs = [for (final i in MenuItem.values.where((i) => i != MenuItem.exit)) find.byKey(ValueKey('menu_${i.name}'))];
+        double lastLine(Finder tab) =>
+            find.descendant(of: tab, matching: find.byType(RichText)).evaluate().map((e) => tester.getRect(find.byElementPredicate((x) => x == e)).bottom).reduce(max);
+        double icon(Finder tab) => tester.getRect(find.descendant(of: tab, matching: find.byWidgetPredicate((w) => w is Icon || w is RoadIcon)).first).top;
+        final gaps = [for (var i = 1; i < tabs.length; i++) icon(tabs[i]) - lastLine(tabs[i - 1])];
+        for (final g in gaps) {
+          expect(g, closeTo(gaps.first, 0.5), reason: '${w}x$h $gaps');
+        }
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
 
   group('gallery', () {
     late FakeRecorderPlatform platform;
@@ -173,10 +193,10 @@ void main() {
     });
     tearDown(() => recorder.dispose());
 
-    Future<void> show(WidgetTester tester, {double w = 1770, double h = 916, double? unit}) async {
+    Future<void> show(WidgetTester tester, {double w = 1770, double h = 916}) async {
       _screen(tester, w, h);
       await tester.pumpWidget(MaterialApp(
-        home: Scaffold(body: GalleryView(recorder: recorder, unit: unit ?? w / 1770, playback: (_) => playback)),
+        home: Scaffold(body: GalleryView(recorder: recorder, playback: (_) => playback)),
       ));
       // the clips are read from disk
       await _io(tester);
@@ -188,7 +208,7 @@ void main() {
       final cards = find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_'));
       expect(cards, findsNWidgets(3));
       expect(find.text('ALERT'), findsOneWidget);
-      expect(find.text('★'), findsOneWidget);
+      expect(find.byIcon(Icons.star_rounded), findsOneWidget);
       expect(find.text('1:00'), findsOneWidget);
       expect(find.text('2:00'), findsOneWidget);
       expect(find.textContaining('of 10 GB'), findsOneWidget);
@@ -196,8 +216,7 @@ void main() {
     });
 
     testWidgets('a phone held upright: two across on the 16 pt margin, 44 pt buttons; the player\'s actions at the bottom', (tester) async {
-      // the shell's scale for a phone held upright (shellUnit)
-      await show(tester, w: 393, h: 700, unit: 393 / 640);
+      await show(tester, w: 393, h: 700);
       final cards = find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_'));
       final first = tester.getRect(cards.at(0)), second = tester.getRect(cards.at(1));
       expect(first.left, 16);
@@ -218,7 +237,7 @@ void main() {
 
     testWidgets('a phone held upright, a whole-screen iPhone clip: the video shrinks so the actions stay on screen', (tester) async {
       playback.aspectRatio = 1290 / 2796;
-      await show(tester, w: 393, h: 700, unit: 393 / 640);
+      await show(tester, w: 393, h: 700);
       await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_')).first);
       await _io(tester);
       final scrubber = tester.getRect(find.byKey(const ValueKey('clipScrubber')));
@@ -243,7 +262,7 @@ void main() {
             final why = 'saved $saved, aspect ${aspect.toStringAsFixed(2)}, ${w}x$h';
             await tester.pumpWidget(const SizedBox());  // a fresh gallery, the player closed
             playback = FakePlayback()..aspectRatio = aspect;
-            await show(tester, w: w, h: h, unit: h > w ? w / 640 : 390 / 640);
+            await show(tester, w: w, h: h);
             final cards = find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_'));
             await tester.tap(saved ? find.byKey(ValueKey('clip_${start.millisecondsSinceEpoch}')) : cards.at(1));
             await _io(tester);
@@ -471,14 +490,15 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('the Saved toast fits a phone either way up and a head unit', (tester) async {
+    testWidgets('the Saved toast fits a phone either way up and a head unit, by the Gallery width', (tester) async {
       // a different clip each time: one in Videos already would just open
-      for (final (i, (w, h, unit)) in const [(375.0, 667.0, 375 / 640), (1770.0, 916.0, 1.0), (844.0, 390.0, 844 / 1770)].indexed) {
+      for (final (i, (w, h)) in const [(375.0, 667.0), (1770.0, 916.0), (844.0, 390.0)].indexed) {
         final why = '${w}x$h';
-        final phone = isPhoneScreen(Size(w, h));
+        // narrower than two cards inside its 16 pt margins: across the Gallery; wider: half of it at the right
+        final across = w - 32 < 2 * Rv.cardMin;
         await tester.pumpWidget(const SizedBox());
         playback = FakePlayback();
-        await show(tester, w: w, h: h, unit: unit);
+        await show(tester, w: w, h: h);
         await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('clip_')).at(i));
         await _io(tester);
         await tester.tap(find.byKey(const ValueKey('clipExport')));
@@ -491,8 +511,8 @@ void main() {
         final open = tester.getRect(find.byKey(const ValueKey('exportOpen')));
         expect(note.left, greaterThanOrEqualTo(0), reason: why);
         expect(open.right, lessThanOrEqualTo(note.right), reason: why);
-        if (phone) {
-          // across the Gallery inside its 16 pt margins, upright and sideways
+        if (across) {
+          // across the Gallery inside its 16 pt margins
           expect(note.left, 16, reason: why);
           expect(note.right, w - 16, reason: why);
           expect(open.height, greaterThanOrEqualTo(44), reason: why);
@@ -503,7 +523,8 @@ void main() {
           expect(open.top - note.top, greaterThanOrEqualTo(12), reason: why);
           expect(note.bottom - open.bottom, greaterThanOrEqualTo(12), reason: why);
         } else {
-          expect(note.right, lessThanOrEqualTo(w), reason: why);
+          expect(note.right, w - 16, reason: why);
+          expect(note.width, closeTo(min(480, (w - 32) / 2), 0.01), reason: why);
         }
         await tester.tap(find.byKey(const ValueKey('exportOpen')));
         await tester.pump();
@@ -522,7 +543,7 @@ void main() {
         await tester.pump(_slide);
       }
       final note = find.byKey(const ValueKey('exportNote'));
-      await show(tester, w: 393, h: 700, unit: 393 / 640);
+      await show(tester, w: 393, h: 700);
 
       // the share sheet closed without saving: a small note, then gone by itself
       platform.backOut = true;
@@ -555,7 +576,7 @@ void main() {
       expect(note, findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
-      await show(tester, w: 393, h: 700, unit: 393 / 640);
+      await show(tester, w: 393, h: 700);
       await tester.pump(_slide);
       expect(note, findsNothing);
       expect(tester.takeException(), isNull);

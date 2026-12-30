@@ -15,7 +15,6 @@ import 'package:opview/services/recorder/drive_data.dart';
 import 'package:opview/selfdrive/ui/gallery/clip_playback.dart';
 import 'package:opview/selfdrive/ui/gallery/gallery_view.dart' show formatClipDate, galleryButton, rvScaled;
 import 'package:opview/selfdrive/ui/style/rv.dart';
-import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/services/recorder/clip_export.dart';
 import 'package:opview/services/recorder/clip_store.dart';
@@ -191,6 +190,16 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
 
   double get _k => Rv.scale(context);
 
+  /// how wide [text] lays out in [style], as a Text here would
+  double _textWidth(String text, TextStyle style) {
+    final tp = TextPainter(
+        text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)), maxLines: 1, textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context))
+      ..layout();
+    final w = tp.width.ceilToDouble();
+    tp.dispose();
+    return w;
+  }
+
   /// a round grey icon button, [Rv.circle] across; [on]: white with a dark icon (a toggle that's on)
   Widget _circle(IconData icon, String label, VoidCallback onTap, {required Key key, bool on = false, Color? color}) {
     final k = _k;
@@ -277,8 +286,9 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
     final clip = widget.clip;
     // fixed widths: the scrubber doesn't move as the time counts up
     final time = rvScaled(Rv.subtitle, k).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    final timeW = _textWidth(formatRecordingTime(_length), time.copyWith(fontWeight: FontWeight.w600)) + Rv.s8 * k;
     return Row(children: [
-      SizedBox(width: 56 * k, child: Text(formatRecordingTime(_p.position), style: time.copyWith(color: Rv.text, fontWeight: FontWeight.w600))),
+      SizedBox(width: timeW, child: Text(formatRecordingTime(_p.position), style: time.copyWith(color: Rv.text, fontWeight: FontWeight.w600))),
       Expanded(
         child: LayoutBuilder(builder: (context, c) {
           void seek(double x) {
@@ -300,7 +310,7 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
           );
         }),
       ),
-      SizedBox(width: 56 * k, child: Text(formatRecordingTime(_length), textAlign: TextAlign.right, style: time)),
+      SizedBox(width: timeW, child: Text(formatRecordingTime(_length), textAlign: TextAlign.right, style: time)),
     ]);
   }
 
@@ -358,82 +368,79 @@ class _ClipPlayerState extends State<ClipPlayer> with SingleTickerProviderStateM
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: _layout);
+
+  Widget _layout(BuildContext context, BoxConstraints c) {
     final k = _k;
-    final size = MediaQuery.sizeOf(context);
-    final upright = size.width < size.height;
+    final upright = c.maxWidth < c.maxHeight;
     final toggle = _overlayToggle();
     final gap = SizedBox(width: Rv.gap * k);
-    // a phone held sideways, nothing scrolls: on the left back and the title at the top, then the legend and upright's
-    // row of actions, down by the thumb; the video and its scrubber on the right, as tall as the screen allows
-    if (!upright && isPhoneScreen(size)) {
+    // sideways, any screen (a phone, a head unit), nothing scrolls: on the left back and the title at the top, then
+    // the legend and upright's row of actions, down by the thumb; the video and its scrubber on the right, as tall
+    // as the screen allows
+    if (!upright) {
+      // the video gets the width its height allows (16:9); the column the rest, from Export's word whole beside
+      // Star and Share / Delete up to its widest label ('Exporting… 99%'), past that ellipsized
+      final label = rvScaled(Rv.body, k).copyWith(fontWeight: FontWeight.w600, height: 1.0);
+      final circles = 3 * (Rv.circle + Rv.gap) * k + (Rv.icon + Rv.s8 + 2 * Rv.s16) * k;
+      final bottom = Rv.s8 * k + MediaQuery.paddingOf(context).bottom;
+      final videoW = (c.maxHeight - Rv.gap * k - bottom - (Rv.s4 + Rv.touch) * k) * 16 / 9;
+      final columnW = (c.maxWidth - 3 * Rv.edge * k - videoW)
+          .clamp(_textWidth('Export', label) + circles, _textWidth('Exporting… 99%', label) + circles);
       return Container(
         key: const ValueKey('clipPlayer'),
         color: Rv.bg,
         // the page runs to the screen's bottom edge sideways: clear of the home bar
-        padding: EdgeInsets.fromLTRB(Rv.edge, Rv.s8, Rv.edge, Rv.s8 + MediaQuery.paddingOf(context).bottom),
+        padding: EdgeInsets.fromLTRB(Rv.edge * k, Rv.gap * k, Rv.edge * k, bottom),
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(
-            // room for Export between Star and Share / Delete, its label whole ("Saved", "Exporting… 36%"), as upright
-            width: 304,
+            width: columnW,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [_back(), gap, Expanded(child: _title()), if (toggle != null) ...[gap, toggle]]),
               const Spacer(),
               _legend(),
-              const SizedBox(height: Rv.s16),
+              SizedBox(height: Rv.s16 * k),
               Row(children: _actions(grow: true)),
             ]),
           ),
-          const SizedBox(width: Rv.edge),
+          SizedBox(width: Rv.edge * k),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(child: Center(child: _videoBox())),
-              const SizedBox(height: Rv.s4),
+              SizedBox(height: Rv.s4 * k),
               _scrubberRow(),
             ]),
           ),
         ]),
       );
     }
-    // upright: back by the title, the video with its scrubber, the actions at the bottom by the thumb;
-    // sideways and wide: back, title and the actions in one row over the video
+    // upright: back by the title, the video with its scrubber, the actions at the bottom by the thumb
     return Container(
       key: const ValueKey('clipPlayer'),
       color: Rv.bg,
-      padding: EdgeInsets.fromLTRB(Rv.edge * k, (upright ? Rv.s8 : Rv.s12) * k, Rv.edge * k, (upright ? Rv.edge : Rv.s8) * k),
+      padding: EdgeInsets.fromLTRB(Rv.edge * k, Rv.gap * k, Rv.edge * k, Rv.edge * k),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          _back(),
-          gap,
-          Expanded(child: _title()),
-          if (upright && toggle != null) ...[gap, toggle],
-          if (!upright) ...[
-            if (toggle != null) ...[gap, toggle],
-            gap,
-            Flexible(flex: 2, child: Row(mainAxisAlignment: MainAxisAlignment.end, children: _actions(grow: false))),
-          ],
-        ]),
-        SizedBox(height: (upright ? Rv.s16 : Rv.s8) * k),
-        if (upright) ...[
-          // the video shrinks to the room left (a whole-screen iPhone recording is taller than the phone), the scrubber under it
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Flexible(child: Align(heightFactor: 1, child: _videoBox())),
-              SizedBox(height: Rv.s8 * k),
-              _scrubberRow(),
-              SizedBox(height: Rv.s12 * k),
-              _legend(),
-            ]),
+        Row(children: [_back(), gap, Expanded(child: _title()), if (toggle != null) ...[gap, toggle]]),
+        SizedBox(height: Rv.s16 * k),
+        // the video shrinks to the room left (a whole-screen iPhone recording is taller than the phone), the scrubber
+        // under it; the three centred in what's left above the actions
+        Expanded(
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Flexible(child: Align(heightFactor: 1, child: _videoBox())),
+            SizedBox(height: Rv.s8 * k),
+            _scrubberRow(),
+            SizedBox(height: Rv.s12 * k),
+            _legend(),
+          ]),
+        ),
+        SizedBox(height: Rv.s24 * k),
+        // a wide screen: the row no wider than a card and a half, centred, so Export isn't a bar across it
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 1.5 * Rv.cardMin * k),
+            child: Row(children: _actions(grow: true)),
           ),
-          SizedBox(height: Rv.s24 * k),
-          Row(children: _actions(grow: true)),
-        ] else ...[
-          Expanded(child: Center(child: _videoBox())),
-          SizedBox(height: Rv.s8 * k),
-          _scrubberRow(),
-          SizedBox(height: Rv.s12 * k),
-          _legend(),
-        ],
+        ),
       ]),
     );
   }

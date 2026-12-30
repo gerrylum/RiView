@@ -96,18 +96,15 @@
     @media (prefers-reduced-motion: reduce) { #splash img { animation: none; } #splash { transition: none; } }
   </style>
   <script>
-    // [top, right, bottom, left] in CSS pixels, read by lib/services/web_insets_web.dart
-    // Sideways, iOS gives both sides the Dynamic Island's inset; the phone's turn says which side
-    // it is on (90: turned left, the island on the left; 270: on the right). The other side keeps
-    // 16 px, clear of the screen's rounded corner
+    // [top, right, bottom, left] in CSS pixels, read by lib/services/web_insets_web.dart. Sideways iOS gives the
+    // Dynamic Island's room to both sides: which side it is on comes ~300 ms after the turned page is laid out
+    // (tools/viewport.html's turn log), so room on one side only had to guess, then move
     window.riviewInsets = () => {
       const s = getComputedStyle(document.getElementById('insets'));
       const v = [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat);
-      const turn = ((((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) % 360) + 360) % 360;
-      if (v[1] > 16 && v[3] > 16 && Math.abs(v[1] - v[3]) < 1) {
-        if (turn === 90) v[1] = 16;
-        if (turn === 270) v[3] = 16;
-      }
+      // 11 px less than iOS's room on each side (tried on tools/viewport.html): its full room left the app narrow
+      if (v[1] > 11) v[1] -= 11;
+      if (v[3] > 11) v[3] -= 11;
       return v;
     };
     // the app reads that again once iOS has finished turning (it reports the turn late)

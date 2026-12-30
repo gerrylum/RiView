@@ -9,8 +9,9 @@
 //   Comma device    the connection, the comma's own settings (read only), camera, reconnect
 //   Updates & about in-app updates, version, licences
 // Rivian-style list cards (Rv tokens), scaled by Rv.scale on a head unit or tablet; the Driving view picture
-// keeps the mockup's pixels (1920x1000) scaled by `unit`
+// keeps its 820x463 drawing, scaled to the room it gets
 
+import 'dart:math' show max, min;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -18,7 +19,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:opview/selfdrive/ui/navigate/navigate_view.dart' show askPlaceName;
-import 'package:opview/selfdrive/ui/shell/app_shell.dart' show isPhoneScreen;
 import 'package:opview/selfdrive/ui/shell/menu_rail.dart' show formatRecordingTime;
 import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
@@ -63,6 +63,10 @@ const _value = Rv.text2;
 const _green = Rv.accent;
 const _blue = Rv.blue;
 const _amber = Rv.orange;
+const _dot = 10.0; // a status dot
+
+// the size of an iPhone's own switch: 51 x 31 pt with a 27 pt knob
+const _switchW = 51.0, _switchH = 31.0, _knob = 27.0;
 
 /// the grey line under a category's name in the list
 String _categorySub(SettingsCategory c) => switch (c) {
@@ -77,7 +81,6 @@ String _categorySub(SettingsCategory c) => switch (c) {
 class SettingsPage extends StatefulWidget {
   final AppSettings settings;
   final UIState uiState;
-  final double unit;
   final VoidCallback onDone;
   final Recorder? recorder;
   final Updater updater;
@@ -105,7 +108,6 @@ class SettingsPage extends StatefulWidget {
     super.key,
     required this.settings,
     required this.uiState,
-    required this.unit,
     required this.onDone,
     required this.updater,
     this.recorder,
@@ -132,14 +134,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   // what the Recording page shows about the clips, read when it opens
   List<Clip>? _clips;
-
-  double get u => widget.unit;
-
-  /// a phone held upright: the list, then one category at a time (set in build)
-  bool _narrow = false;
-
-  /// a phone either way up: phone point sizes (set in build)
-  bool _phone = false;
 
   /// Rv.scale: 1 on a phone, more on a head unit or tablet (set in build)
   double _k = 1;
@@ -180,10 +174,12 @@ class _SettingsPageState extends State<SettingsPage> {
         key: const ValueKey('settingsPage'),
         color: Rv.bg,
         child: LayoutBuilder(builder: (context, c) {
-          _phone = isPhoneScreen(MediaQuery.sizeOf(context));
-          _narrow = c.maxWidth < 600;
-          if (!_narrow) {
-            return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_categories(), Expanded(child: _page())]);
+          // the list a fraction of the page, plus its inset; alone (a phone held upright) when the page beside it
+          // would be narrower than a card
+          final listW = (c.maxWidth * 0.3).clamp(216 * _k, 320 * _k) + Rv.edge * _k;
+          if (c.maxWidth - listW >= Rv.cardMin * _k) {
+            return Row(crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [SizedBox(width: listW, child: _categories()), Expanded(child: _page())]);
           }
           return _listShown ? _list() : _page(onBack: () => setState(() => _listShown = true));
         }),
@@ -242,7 +238,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// a category as a row of the categories' one card: its icon in a grey circle, its name, and [sub] under it (the
   /// list on a phone); [current] lights it, [side]: the list beside the page
-  Widget _categoryCard(SettingsCategory c, {String? sub, bool current = false, bool side = false}) {
+  Widget _categoryCard(SettingsCategory c, {String? sub, bool current = false, bool side = false, double? height}) {
     final k = _k;
     final updateWaiting = c == SettingsCategory.about && widget.updater.status == UpdateStatus.available;
     final circle = (sub == null ? Rv.chip : Rv.circleSmall) * k;
@@ -255,9 +251,9 @@ class _SettingsPageState extends State<SettingsPage> {
         customBorder: shape,
         onTap: () => _open(c),
         child: Container(
-          constraints: BoxConstraints(minHeight: (side ? Rv.field : Rv.touch) * k),
+          constraints: BoxConstraints(minHeight: height ?? Rv.touch * k),
           padding: sub == null
-              ? EdgeInsets.symmetric(horizontal: Rv.s8 * k, vertical: Rv.s8 * k)
+              ? EdgeInsets.symmetric(horizontal: Rv.s8 * k)
               : EdgeInsets.all((side ? Rv.s12 : Rv.cardPad) * k),
           child: Row(children: [
             Container(
@@ -281,8 +277,8 @@ class _SettingsPageState extends State<SettingsPage> {
               SizedBox(width: Rv.s8 * k),
               Container(
                 key: const ValueKey('settingsUpdateDot'),
-                width: 10 * k,
-                height: 10 * k,
+                width: _dot * k,
+                height: _dot * k,
                 decoration: const BoxDecoration(color: _amber, shape: BoxShape.circle),
               ),
             ],
@@ -298,25 +294,26 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// a phone held upright: "Settings" in large type over the build, then a card per category
   Widget _list() {
+    final k = _k;
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(Rv.edge, Rv.s12, Rv.edge, Rv.s24),
+      padding: EdgeInsets.fromLTRB(Rv.edge * k, Rv.gap * k, Rv.edge * k, Rv.s24 * k),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(Rv.s4, Rv.s8, 0, Rv.s24),
+          padding: EdgeInsets.fromLTRB(Rv.s4 * k, Rv.s8 * k, 0, Rv.s24 * k),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Settings', style: Rv.display),
+            Text('Settings', style: Rv.display.copyWith(fontSize: Rv.display.fontSize! * k)),
             if (widget.build != null) ...[
-              const SizedBox(height: Rv.s4),
-              Text('RiView · ${widget.build}', style: Rv.subtitle),
+              SizedBox(height: Rv.s4 * k),
+              Text('RiView · ${widget.build}', style: Rv.subtitle.copyWith(fontSize: Rv.subtitle.fontSize! * k)),
             ],
           ]),
         ),
         // one card, the categories as its rows (as iOS and Rivian group a list), lines between them
         Container(
-          decoration: Rv.cardBox(),
+          decoration: Rv.cardBox(k),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (final (i, c) in SettingsCategory.values.indexed) ...[
-              if (i > 0) const Divider(height: 1, thickness: 1, indent: Rv.cardPad + Rv.circleSmall + Rv.s16, color: Rv.line),
+              if (i > 0) Divider(height: 1, thickness: 1, indent: (Rv.cardPad + Rv.circleSmall + Rv.s16) * k, color: Rv.line),
               _categoryCard(c, sub: _categorySub(c)),
             ],
           ]),
@@ -326,38 +323,39 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// the list of categories beside the open one (a phone sideways, a tablet, a head unit), level with the page's
-  /// header: the menu's Settings names it, and all six fit a phone held sideways
+  /// header: the menu's Settings names it. The six rows share the height, the build line right under them
   Widget _categories() {
     final k = _k;
-    // as upright where the height allows (a tablet, most head units): each row its subtitle; else roomy rows, names only
     return LayoutBuilder(builder: (context, c) {
-      final rich = c.maxHeight >= (Rv.s24 * 2 + Rv.s8 + 6 * (Rv.circleSmall + 2 * Rv.s12) + 40) * k;
-      return SizedBox(
-        width: (rich ? 300 : 216) * k, // room for "Updates & about" beside its icon
-        child: Padding(
-          // the build line kept clear of the home bar: the page runs to the screen's bottom edge sideways
-          padding: EdgeInsets.fromLTRB(Rv.s4 * k, Rv.s12 * k, 0, Rv.s12 * k + MediaQuery.paddingOf(context).bottom),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Expanded(
-              child: SingleChildScrollView(
-                // one card, the open category lit inside it; tight, so all six fit a 600 pt head unit and a phone sideways
-                child: Container(
-                  padding: EdgeInsets.all(Rv.s4 * k),
-                  decoration: Rv.cardBox(k, Rv.around(Rv.s4)),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    for (final c in SettingsCategory.values)
-                      _categoryCard(c, current: c == _cat, side: true, sub: rich ? _categorySub(c) : null),
-                  ]),
-                ),
-              ),
+      // the build line kept clear of the home bar: the page runs to the screen's bottom edge sideways
+      final bottom = Rv.s12 * k + MediaQuery.paddingOf(context).bottom;
+      final footer = widget.build == null ? 0 : (Rv.s8 + Rv.caption.fontSize! * Rv.caption.height!) * k;
+      final row = ((c.maxHeight - Rv.s12 * k - bottom - footer - 2 * Rv.s4 * k) / 6).floorToDouble();
+      // a row with its subtitle: padding, the name and two lines of subtitle (it may wrap)
+      final richH = (2 * Rv.s12 + Rv.headline.fontSize! * Rv.headline.height! + Rv.s2 +
+              2 * Rv.subtitle.fontSize! * Rv.subtitle.height!) * k;
+      final rich = row >= richH;
+      final height = row.clamp(Rv.touch * k, rich ? richH : Rv.field * k);
+      // too short for six touch rows: it scrolls
+      return SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(Rv.edge * k, Rv.s12 * k, 0, bottom),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // one card, the open category lit inside it
+          Container(
+            padding: EdgeInsets.all(Rv.s4 * k),
+            decoration: Rv.cardBox(k, Rv.around(Rv.s4)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final c in SettingsCategory.values)
+                _categoryCard(c, current: c == _cat, side: true, sub: rich ? _categorySub(c) : null, height: height),
+            ]),
+          ),
+          if (widget.build != null)
+            Padding(
+              padding: EdgeInsets.only(top: Rv.s8 * k),
+              child: Text('RiView · ${widget.build}',
+                  style: Rv.caption.copyWith(fontSize: Rv.caption.fontSize! * k, color: Rv.text3)),
             ),
-            if (widget.build != null)
-              Padding(
-                padding: EdgeInsets.only(top: Rv.s8 * k, left: Rv.s4 * k),
-                child: Text('RiView · ${widget.build}', style: Rv.subtitle.copyWith(fontSize: 13 * k, color: Rv.text3)),
-              ),
-          ]),
-        ),
+        ]),
       );
     });
   }
@@ -393,19 +391,25 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _drivingView() {
     return LayoutBuilder(builder: (context, c) {
-      // the switches beside the picture only when they get room for their names
-      final narrow = c.maxWidth - 820 * u - Rv.s24 * _k < 320 * _k;
+      final gap = Rv.s24 * _k;
+      // the switches beside the picture only when both get a card's width
+      final side = (c.maxWidth - gap) * 0.4 >= Rv.cardMin * _k;
+      final pictureW = side ? (c.maxWidth - gap) * 0.6 : c.maxWidth;
+      // at most 45% of the screen's height, for a short screen
+      final w = min(pictureW, MediaQuery.sizeOf(context).height * 0.45 * DrivingViewPicture.size.aspectRatio);
+      // too small for its labels to read (11 pt) or its parts to tap: a preview, and the switches do it
+      final live = w / DrivingViewPicture.size.width * DrivingViewPicture.labelMax >= Rv.label.fontSize! * _k;
       final picture = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // shrinks to fit a narrow page (a phone held upright)
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          // on a phone the parts are too small to tap or read: a preview, and the switches do it
-          child: DrivingViewPicture(settings: s, unit: u, onToggle: _phone ? null : _toggle, shown: _shown),
+        SizedBox(
+          width: w,
+          child: AspectRatio(
+            aspectRatio: DrivingViewPicture.size.aspectRatio,
+            child: DrivingViewPicture(settings: s, onToggle: live ? _toggle : null, shown: _shown),
+          ),
         ),
-        SizedBox(height: 8 * _k),
-        Text(_phone ? 'Switch its parts on and off in the list' : 'Tap a part of the screen to hide or show it',
-            style: TextStyle(color: _label, fontSize: 13 * _k)),
+        SizedBox(height: Rv.s8 * _k),
+        Text(live ? 'Tap a part of the screen to hide or show it' : 'Switch its parts on and off in the list',
+            style: Rv.caption.copyWith(fontSize: Rv.caption.fontSize! * _k, color: _label)),
         SizedBox(height: Rv.s16 * _k),
         _cardBox(
             'Speed limit sign',
@@ -423,10 +427,10 @@ class _SettingsPageState extends State<SettingsPage> {
           SizedBox(height: Rv.s8 * _k),
         ],
       ]);
-      if (narrow) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [picture, SizedBox(height: Rv.s20 * _k), list]);
+      if (!side) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [picture, SizedBox(height: Rv.s20 * _k), list]);
       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 820 * u, child: picture),
-        SizedBox(width: Rv.s24 * _k),
+        SizedBox(width: pictureW, child: picture),
+        SizedBox(width: gap),
         Expanded(child: list),
       ]);
     });
@@ -459,18 +463,18 @@ class _SettingsPageState extends State<SettingsPage> {
     final auto = s.brightness == null;
     final value = s.brightness ?? s.manualBrightness;
     return Row(children: [
-      Icon(Icons.wb_sunny_outlined, size: 20 * _k, color: Colors.white54),
+      Icon(Icons.wb_sunny_outlined, size: Rv.s20 * _k, color: Colors.white54),
       Expanded(
         child: Opacity(
           opacity: auto ? 0.4 : 1,
           child: SliderTheme(
             data: SliderThemeData(
-              trackHeight: 4 * _k,
+              trackHeight: Rv.s4 * _k,
               activeTrackColor: Colors.white,
               inactiveTrackColor: Rv.raised,
               thumbColor: Colors.white,
               overlayShape: SliderComponentShape.noOverlay,
-              thumbShape: RoundSliderThumbShape(enabledThumbRadius: 12 * _k),
+              thumbShape: RoundSliderThumbShape(enabledThumbRadius: Rv.s12 * _k),
             ),
             child: Slider(
               key: const ValueKey('brightnessSlider'),
@@ -483,12 +487,12 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
       SizedBox(
-        width: 52 * _k,
+        width: Rv.field * _k, // "100%"
         child: Text('${(value * 100).round()}%',
             textAlign: TextAlign.right,
-            style: TextStyle(color: Colors.white.withValues(alpha: auto ? 0.4 : 1), fontSize: 17 * _k, fontWeight: FontWeight.bold)),
+            style: _headStyle.copyWith(color: Colors.white.withValues(alpha: auto ? 0.4 : 1))),
       ),
-      SizedBox(width: 10 * _k),
+      SizedBox(width: Rv.s8 * _k),
       _button('Auto', () => s.setBrightness(auto ? s.manualBrightness : null), primary: auto, key: 'brightnessAuto'),
     ]);
   }
@@ -600,30 +604,33 @@ class _SettingsPageState extends State<SettingsPage> {
       _cardBox(
           'Mapbox token',
           [
-            Row(children: [
-              Container(
-                width: 10 * _k,
-                height: 10 * _k,
-                decoration: BoxDecoration(color: key == null ? _amber : _green, shape: BoxShape.circle),
-              ),
-              SizedBox(width: Rv.s12 * _k),
-              Expanded(
-                child: Text(
-                    key == null
-                        ? 'Not set: the map and search are off'
-                        : 'Your token ··· ${key.length > 4 ? key.substring(key.length - 4) : key}',
-                    key: const ValueKey('mapKeyStatus'),
-                    maxLines: 2,
-                    style: TextStyle(color: Colors.white, fontSize: 17 * _k, fontWeight: FontWeight.w700)),
-              ),
-              SizedBox(width: Rv.s12 * _k),
-              if (key == null)
-                _button('Add token…', _editMapKey, primary: true, key: 'mapKeyAdd')
-              else ...[
-                _button('Change…', _editMapKey, key: 'mapKeyChange'),
-                SizedBox(width: Rv.s8 * _k),
-                _button('Remove', () => s.setMapboxToken(null), key: 'mapKeyRemove'),
-              ],
+            // the buttons go under the status when they don't fit beside it
+            Wrap(spacing: Rv.s12 * _k, runSpacing: Rv.s8 * _k, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: _dot * _k,
+                  height: _dot * _k,
+                  decoration: BoxDecoration(color: key == null ? _amber : _green, shape: BoxShape.circle),
+                ),
+                SizedBox(width: Rv.s12 * _k),
+                Flexible(
+                  child: Text(
+                      key == null
+                          ? 'Not set: the map and search are off'
+                          : 'Your token ··· ${key.length > 4 ? key.substring(key.length - 4) : key}',
+                      key: const ValueKey('mapKeyStatus'),
+                      style: _headStyle),
+                ),
+              ]),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                if (key == null)
+                  _button('Add token…', _editMapKey, primary: true, key: 'mapKeyAdd')
+                else ...[
+                  _button('Change…', _editMapKey, key: 'mapKeyChange'),
+                  SizedBox(width: Rv.s8 * _k),
+                  _button('Remove', () => s.setMapboxToken(null), key: 'mapKeyRemove'),
+                ],
+              ]),
             ]),
           ],
           sub: mapboxTokenHelp),
@@ -652,8 +659,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
           sub: 'Or save one from a destination\'s card in Navigate. Saved places are one tap away there'),
       _cardBox('Recent places', [
-        if (s.navRecents.isEmpty) Text('None yet', style: TextStyle(color: _label, fontSize: 15 * _k)),
-        for (final p in s.navRecents) _row(p.name, const SizedBox.shrink(), sub: p.address),
+        if (s.navRecents.isEmpty) Text('None yet', style: _bodyStyle.copyWith(color: _label)),
+        for (final p in s.navRecents) _row(p.name, const SizedBox.shrink(), sub: p.address, control: false),
         _row('Clear recent places', _button('Clear', s.navRecents.isEmpty ? null : s.clearNavRecents, key: 'clearRecents')),
       ]),
       _cardBox(
@@ -706,10 +713,10 @@ class _SettingsPageState extends State<SettingsPage> {
           key: const ValueKey('mapKeyDialog'),
           title: const Text('Mapbox token'),
           content: SizedBox(
-            width: 640,
+            width: min(640 * _k, MediaQuery.sizeOf(context).width * 0.9),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const Text(mapboxTokenHelp, style: TextStyle(color: _label)),
-              const SizedBox(height: 16),
+              SizedBox(height: Rv.s16 * _k),
               Row(children: [
                 Expanded(
                   child: TextField(
@@ -725,16 +732,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 // a browser reads the clipboard only for https pages, and the comma serves http: there
                 // the field's own long-press Paste does it
                 if (!kIsWeb) ...[
-                  const SizedBox(width: 12),
+                  SizedBox(width: Rv.s12 * _k),
                   TextButton(key: const ValueKey('mapKeyPaste'), onPressed: paste, child: const Text('Paste')),
                 ],
               ]),
               if (checking) ...[
-                const SizedBox(height: 14),
+                SizedBox(height: Rv.s12 * _k),
                 const Text('Checking the token with Mapbox…', style: TextStyle(color: _label)),
               ],
               if (error != null) ...[
-                const SizedBox(height: 14),
+                SizedBox(height: Rv.s12 * _k),
                 Text(error!, key: const ValueKey('mapKeyError'), style: const TextStyle(color: Rv.red)),
               ],
             ]),
@@ -815,7 +822,7 @@ class _SettingsPageState extends State<SettingsPage> {
           key: const ValueKey('savedAddDialog'),
           title: const Text('Add a saved place'),
           content: SizedBox(
-            width: 680,
+            width: min(680 * _k, MediaQuery.sizeOf(context).width * 0.9),
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
@@ -829,19 +836,19 @@ class _SettingsPageState extends State<SettingsPage> {
                       decoration: const InputDecoration(hintText: 'Address, place, or a Google Maps link'),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  SizedBox(width: Rv.s12 * _k),
                   TextButton(key: const ValueKey('savedAddFind'), onPressed: finding ? null : find, child: const Text('Find')),
                 ]),
-                if (finding) ...[const SizedBox(height: 12), const Text('Finding…', style: TextStyle(color: _label))],
+                if (finding) ...[SizedBox(height: Rv.s12 * _k), const Text('Finding…', style: TextStyle(color: _label))],
                 if (error != null) ...[
-                  const SizedBox(height: 12),
+                  SizedBox(height: Rv.s12 * _k),
                   Text(error!, key: const ValueKey('savedAddError'), style: const TextStyle(color: Rv.red)),
                 ],
                 for (final (i, p) in found.indexed)
                   ListTile(
                     key: ValueKey('savedAddResult_$i'),
                     selected: identical(p, picked),
-                    selectedTileColor: const Color(0xFF24272B),
+                    selectedTileColor: Rv.raised,
                     leading: Icon(identical(p, picked) ? Icons.radio_button_checked : Icons.radio_button_off),
                     title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: p.address.isEmpty ? null : Text(p.address, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -851,7 +858,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     }),
                   ),
                 if (picked != null) ...[
-                  const SizedBox(height: 12),
+                  SizedBox(height: Rv.s12 * _k),
                   TextField(
                     key: const ValueKey('savedAddName'),
                     controller: name,
@@ -882,7 +889,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _placeRow(String label, Place? p, VoidCallback clear, String key) =>
-      _row(label, p == null ? _valueText('Not set') : _button('Clear', clear, key: key), sub: p == null ? null : (p.address.isEmpty ? p.name : p.address));
+      _row(label, p == null ? _valueText('Not set') : _button('Clear', clear, key: key),
+          sub: p == null ? null : (p.address.isEmpty ? p.name : p.address), control: p != null);
 
   // -- Comma device --
 
@@ -894,20 +902,17 @@ class _SettingsPageState extends State<SettingsPage> {
       _cardBox('Connection', [
         Row(children: [
           Container(
-            width: 10 * _k,
-            height: 10 * _k,
+            width: _dot * _k,
+            height: _dot * _k,
             decoration: BoxDecoration(color: st.isConnected ? _green : Rv.dotOff, shape: BoxShape.circle),
           ),
           SizedBox(width: Rv.s12 * _k),
-          Expanded(
-            child: Text(st.isConnected ? 'Connected' : 'Not connected',
-                style: TextStyle(color: Colors.white, fontSize: 17 * _k, fontWeight: FontWeight.w700)),
-          ),
+          Expanded(child: Text(st.isConnected ? 'Connected' : 'Not connected', style: _headStyle)),
           if (widget.onChangeHost != null) _button('Change', widget.onChangeHost, key: 'changeHost'),
         ]),
-        Text(address ?? 'Not found yet', key: const ValueKey('commaAddress'), style: TextStyle(color: _value, fontSize: 15 * _k)),
+        Text(address ?? 'Not found yet', key: const ValueKey('commaAddress'), style: _subStyle),
         Text(address == null ? 'searching the network' : (widget.hostIsManual ? 'entered by hand' : 'found automatically'),
-            style: TextStyle(color: _label, fontSize: 13 * _k)),
+            style: _captionStyle),
       ]),
       _cardBox(
           'On the comma',
@@ -984,13 +989,10 @@ class _SettingsPageState extends State<SettingsPage> {
     final frac = up.total > 0 ? (up.received / up.total).clamp(0.0, 1.0).toDouble() : 0.0;
     return Column(key: const ValueKey('updatesRow'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        Container(width: 10 * _k, height: 10 * _k, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+        Container(width: _dot * _k, height: _dot * _k, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
         SizedBox(width: Rv.s12 * _k),
         Expanded(
-          child: Text(title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white, fontSize: 17 * _k, fontWeight: FontWeight.w700)),
+          child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: _headStyle),
         ),
         SizedBox(width: Rv.s12 * _k),
         action,
@@ -1010,32 +1012,35 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
       SizedBox(height: Rv.s8 * _k),
-      Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: _label, fontSize: 13 * _k)),
+      Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: _captionStyle),
       for (final line in notes)
         Padding(
           padding: EdgeInsets.only(top: Rv.s8 * _k),
-          child: Text('• $line', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Rv.text2, fontSize: 15 * _k)),
+          child: Text('• $line', maxLines: 1, overflow: TextOverflow.ellipsis, style: _subStyle),
         ),
     ]);
   }
 
   // -- pieces --
 
-  /// cards in two columns, or one on a narrow screen
+  /// cards in as many columns as fit a card's width, two at most
   Widget _columns(List<Widget> cards) {
     final gap = Rv.gap * _k;
     return LayoutBuilder(builder: (context, c) {
-      if (c.maxWidth < 560 * _k) {
+      final cols = (c.maxWidth / (Rv.cardMin * _k)).floor().clamp(1, 2);
+      if (cols == 1) {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final card in cards) Padding(padding: EdgeInsets.only(bottom: gap), child: card),
         ]);
       }
       Widget col(int start) => Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (var i = start; i < cards.length; i += 2) Padding(padding: EdgeInsets.only(bottom: gap), child: cards[i]),
+              for (var i = start; i < cards.length; i += cols) Padding(padding: EdgeInsets.only(bottom: gap), child: cards[i]),
             ]),
           );
-      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [col(0), SizedBox(width: gap), col(1)]);
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (var j = 0; j < cols; j++) ...[if (j > 0) SizedBox(width: gap), col(j)],
+      ]);
     });
   }
 
@@ -1057,17 +1062,20 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  TextStyle get _subStyle => Rv.subtitle.copyWith(fontSize: 14 * _k);
+  TextStyle get _subStyle => Rv.subtitle.copyWith(fontSize: Rv.subtitle.fontSize! * _k);
   TextStyle get _bodyStyle => Rv.body.copyWith(fontSize: Rv.body.fontSize! * _k);
+  TextStyle get _captionStyle => Rv.caption.copyWith(fontSize: Rv.caption.fontSize! * _k, color: _label);
+  TextStyle get _headStyle => Rv.headline.copyWith(fontSize: Rv.headline.fontSize! * _k, fontWeight: FontWeight.w700);
 
   Widget _groupLabel(String text) => Padding(
         padding: EdgeInsets.only(top: Rv.s4 * _k, bottom: Rv.s4 * _k),
         child: Text(text, style: Rv.label.copyWith(fontSize: Rv.label.fontSize! * _k)),
       );
 
-  Widget _row(String label, Widget right, {String? sub}) {
+  /// [control]: [right] is tapped, so the row is a tap target's height; a value alone is as tall as its text
+  Widget _row(String label, Widget right, {String? sub, bool control = true}) {
     return Container(
-      constraints: BoxConstraints(minHeight: Rv.touch * _k),
+      constraints: BoxConstraints(minHeight: control ? Rv.touch * _k : 0),
       padding: EdgeInsets.symmetric(vertical: Rv.s4 * _k),
       child: Row(children: [
         Expanded(
@@ -1085,14 +1093,14 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _valueText(String text, {Color color = _value, String? key}) => ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 220 * _k),
+  /// a value at a row's right, sharing the row with its label
+  Widget _valueText(String text, {Color color = _value, String? key}) => Flexible(
         child: Text(text,
             key: key == null ? null : ValueKey(key), textAlign: TextAlign.right, maxLines: 3, style: _bodyStyle.copyWith(color: color)),
       );
 
   Widget _valueRow(String label, String value, {Color color = _value, String? sub, String? key}) =>
-      _row(label, _valueText(value, color: color, key: key), sub: sub);
+      _row(label, _valueText(value, color: color, key: key), sub: sub, control: false);
 
   Widget _switchRow(String label, bool on, VoidCallback onTap, {required String key}) {
     return InkWell(
@@ -1111,16 +1119,15 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  // the size of an iPhone's own switch: 51 x 31 pt with a 27 pt knob
   Widget _switch(bool on) => AnimatedContainer(
         duration: Rv.fast,
         curve: Rv.curve,
-        width: 51 * _k,
-        height: 31 * _k,
+        width: _switchW * _k,
+        height: _switchH * _k,
         padding: EdgeInsets.all(Rv.s2 * _k),
         alignment: on ? Alignment.centerRight : Alignment.centerLeft,
         decoration: BoxDecoration(color: on ? Rv.accent : Rv.raised, borderRadius: BorderRadius.circular(Rv.rPill)),
-        child: Container(width: 27 * _k, height: 27 * _k, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+        child: Container(width: _knob * _k, height: _knob * _k, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
       );
 
   /// a row of choices in a pill; the current one is lit
@@ -1187,17 +1194,23 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-/// a drawing of the driving screen with each part outlined: tap one to hide or show it
+/// a drawing of the driving screen with each part outlined: tap one to hide or show it. Drawn on an 820x463 canvas
+/// scaled to fill its box (give it one of [size]'s aspect ratio)
 class DrivingViewPicture extends StatelessWidget {
   final AppSettings settings;
-  final double unit;
-  /// null: a preview, without taps or labels (a phone: too small to tap or read)
+  /// null: a preview, without taps or labels (too small to tap or read)
   final void Function(DriveSection?)? onToggle;
   final bool Function(DriveSection?) shown;
 
-  const DrivingViewPicture({super.key, required this.settings, required this.unit, this.onToggle, required this.shown});
+  const DrivingViewPicture({super.key, required this.settings, this.onToggle, required this.shown});
 
-  /// where each part sits on an 820x463 picture (the camera area and status bar, as in the mockup)
+  /// the drawing's canvas
+  static const size = Size(820, 463);
+
+  /// the largest a label may be on the canvas and still fit the smallest part (Driver, 56 wide)
+  static const labelMax = 20.0;
+
+  /// where each part sits on the canvas (the camera area and status bar, as in the mockup)
   static const parts = <(DriveSection?, String, Rect)>[
     (DriveSection.speed, 'Speed', Rect.fromLTWH(164, 37, 302, 79)),
     (null, 'Limit', Rect.fromLTWH(480, 37, 176, 79)),
@@ -1207,61 +1220,76 @@ class DrivingViewPicture extends StatelessWidget {
     (DriveSection.steering, 'Steering', Rect.fromLTWH(21, 326, 112, 78)),
     (DriveSection.lead, 'Lead', Rect.fromLTWH(688, 326, 112, 78)),
     (DriveSection.torque, 'Torque bar', Rect.fromLTWH(232, 354, 358, 56)),
-    (DriveSection.statusBar, 'Status bar', Rect.fromLTWH(4, 424, 812, 37)),
+    // clear of the camera area's border (it ends at 426)
+    (DriveSection.statusBar, 'Status bar', Rect.fromLTWH(4, 429, 812, 32)),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final u = unit;
-    return Container(
-      key: const ValueKey('drivingViewPicture'),
-      width: 820 * u,
-      height: 463 * u,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16 * u),
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF3B4A55), Color(0xFF2C3B2C), Color(0xFF26282A)],
-          stops: [0, 0.45, 0.9],
-        ),
-      ),
-      clipBehavior: ui.Clip.antiAlias,  // Clip alone is the recorder's clip here
-      child: Stack(children: [
-        // the road and the camera area's border
-        Positioned.fill(child: CustomPaint(painter: _RoadPainter(unit: u))),
-        for (final (section, label, r) in parts)
-          Positioned(
-            left: r.left * u,
-            top: r.top * u,
-            width: r.width * u,
-            height: r.height * u,
-            child: _part(section, label, shown(section)),
+    final k = Rv.scale(context);
+    return LayoutBuilder(builder: (context, c) {
+      final scale = c.maxWidth / size.width;
+      // on screen: labels at least 11 pt, a tap target at least Rv.touch
+      final font = max(16.0, Rv.label.fontSize! * k / scale);
+      final touch = Rv.touch * k / scale;
+      return FittedBox(
+        fit: BoxFit.contain,
+        child: Container(
+          key: const ValueKey('drivingViewPicture'),
+          width: size.width,
+          height: size.height,
+          decoration: const BoxDecoration(
+            borderRadius: BorderRadius.all(Radius.circular(16)),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF3B4A55), Color(0xFF2C3B2C), Color(0xFF26282A)],
+              stops: [0, 0.45, 0.9],
+            ),
           ),
-      ]),
-    );
+          clipBehavior: ui.Clip.antiAlias,  // Clip alone is the recorder's clip here
+          child: Stack(children: [
+            // the road and the camera area's border
+            const Positioned.fill(child: CustomPaint(painter: _RoadPainter())),
+            // each part's tap target grown to Rv.touch around it, under the parts so a part's own area stays its own
+            if (onToggle != null)
+              for (final (section, _, r) in parts)
+                Positioned.fromRect(
+                  rect: _grown(r, touch),
+                  child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => onToggle!(section)),
+                ),
+            for (final (section, label, r) in parts) Positioned.fromRect(rect: r, child: _part(section, label, shown(section), font)),
+          ]),
+        ),
+      );
+    });
   }
 
-  Widget _part(DriveSection? section, String label, bool on) {
-    final u = unit;
+  /// [r] grown to at least [touch] each way, kept on the canvas
+  static Rect _grown(Rect r, double touch) {
+    final w = max(r.width, touch), h = max(r.height, touch);
+    return Rect.fromLTWH((r.center.dx - w / 2).clamp(0.0, size.width - w), (r.center.dy - h / 2).clamp(0.0, size.height - h), w, h);
+  }
+
+  Widget _part(DriveSection? section, String label, bool on, double font) {
     return Material(
       color: on ? const Color(0x2E3D8BFF) : const Color(0x8C000000),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10 * u),
-        side: BorderSide(color: on ? _blue : const Color(0xFF8C8C8C), width: 2.5 * u),
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: on ? _blue : const Color(0xFF8C8C8C), width: 2.5),
       ),
       child: InkWell(
         key: ValueKey('preview_${section?.name ?? 'speedLimit'}'),
-        borderRadius: BorderRadius.circular(10 * u),
+        borderRadius: BorderRadius.circular(10),
         onTap: onToggle == null ? null : () => onToggle!(section),
         child: onToggle == null ? null : Center(
           child: Padding(
-            padding: EdgeInsets.all(3 * u),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(on ? label : '✕ $label',
-                  style: TextStyle(color: on ? Colors.white : const Color(0xFFBFBFBF), fontSize: 16 * u, fontWeight: FontWeight.w700)),
-            ),
+            padding: const EdgeInsets.all(3),
+            // a word longer than its part runs over its edge rather than shrinking under 11 pt
+            child: Text(on ? label : '✕ $label',
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.visible,
+                style: TextStyle(color: on ? Colors.white : const Color(0xFFBFBFBF), fontSize: font, fontWeight: FontWeight.w700, height: 1.1)),
           ),
         ),
       ),
@@ -1270,8 +1298,7 @@ class DrivingViewPicture extends StatelessWidget {
 }
 
 class _RoadPainter extends CustomPainter {
-  final double unit;
-  const _RoadPainter({required this.unit});
+  const _RoadPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1284,15 +1311,15 @@ class _RoadPainter extends CustomPainter {
       ..close();
     canvas.drawPath(road, Paint()..color = const Color(0xFF55585B));
     canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromLTWH(2 * unit, 2 * unit, w - 4 * unit, h - 2 * unit), Radius.circular(14 * unit)),
+      RRect.fromRectAndRadius(Rect.fromLTWH(2, 2, w - 4, h - 2), const Radius.circular(14)),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 4 * unit
+        ..strokeWidth = 4
         ..color = const Color(0xFF17C653),
     );
     canvas.drawRect(Rect.fromLTWH(0, h, w, size.height - h), Paint()..color = const Color(0xFF0E0F10));
   }
 
   @override
-  bool shouldRepaint(_RoadPainter old) => old.unit != unit;
+  bool shouldRepaint(_RoadPainter old) => false;
 }

@@ -94,9 +94,9 @@ Map<String, dynamic> _point(double lat, double lon, [Map<String, dynamic> props 
       ],
     };
 
-/// [icon] drawn into a PNG for MapLibre, [side] logical pixels square at 3 pixels each: as [_marker] draws it
-Future<Uint8List> _iconPng(IconData icon, Color color, double side, double glyph, {Color? disc, double? discSide, Color? halo, double ring = 0}) async {
-  const scale = 3.0;
+/// [icon] drawn into a PNG for MapLibre, [side] logical pixels square at [scale] pixels each: as [_marker] draws it
+Future<Uint8List> _iconPng(IconData icon, Color color, double side, double glyph, double scale,
+    {Color? disc, double? discSide, Color? halo, double ring = 0}) async {
   final px = (side * scale).ceil().clamp(12, 600).toInt();
   final rec = ui.PictureRecorder();
   final canvas = Canvas(rec);
@@ -150,6 +150,8 @@ Widget _marker(Key key, IconData icon, Color color, double side, double glyph,
 
 class NavMap extends StatefulWidget {
   final UIState uiState;
+
+  /// the mini map's own size multiplier (turn_banner.dart); the interactive map uses Rv.scale
   final double unit;
 
   /// drag and zoom, with the zoom and recentre buttons
@@ -172,10 +174,14 @@ class NavMap extends StatefulWidget {
   /// the Night/Day button above the zoom buttons (Gerry 2026-12-11): switches [light]
   final VoidCallback? onToggleStyle;
 
+  /// the part of the map covered by floating UI (the route card, the search pill): routes are framed and the
+  /// "No map" note centred in the rest
+  final EdgeInsets obscured;
+
   const NavMap({
     super.key,
     required this.uiState,
-    required this.unit,
+    this.unit = 1,
     this.interactive = true,
     this.destination,
     this.overview = false,
@@ -183,6 +189,7 @@ class NavMap extends StatefulWidget {
     this.light = false,
     this.mapKey,
     this.onToggleStyle,
+    this.obscured = EdgeInsets.zero,
   });
 
   bool get tiles => mapKey != null;
@@ -239,6 +246,20 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
   static const _halo = Color(0x404D9DFF);
   Widget _meMarker(Key key) =>
       _marker(key, Icons.navigation, Colors.white, Rv.circle * _k, Rv.iconSmall * _k, disc: Rv.blue, discSide: Rv.chip * _k, halo: _halo, ring: Rv.s2 * _k);
+  /// the route's lines: the Rivian trip, the route and its casing; the mini map keeps its own unit's
+  (double, double, double) get _lines {
+    if (!widget.interactive) return (6 * widget.unit, 9 * widget.unit, 15 * widget.unit);
+    final k = _k;
+    return (Rv.s4 * k, (Rv.s4 + Rv.s2) * k, (Rv.s8 + Rv.s2) * k);
+  }
+
+  /// the route overview's padding: clear of the floating UI, the buttons down the right and the credit line
+  EdgeInsets get _fitPadding {
+    final k = _k;
+    final buttons = widget.interactive ? Rv.circle + 2 * Rv.s12 : 0;
+    return widget.obscured + EdgeInsets.fromLTRB(Rv.s24 * k, Rv.s24 * k, (Rv.s24 + buttons) * k, (Rv.s24 + Rv.s4 + Rv.label.fontSize!) * k);
+  }
+
   Widget _chargerMarker() => _marker(const ValueKey('navChargerStop'), Icons.bolt, Rv.bg, Rv.chip * _k, Rv.iconSmall * _k,
       disc: navChargerColor, discSide: Rv.chip * _k, ring: Rv.s2 * _k);
 
@@ -336,7 +357,7 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
           if (_dest != null) _dest!,
         ];
         if (pts.length >= 2) {
-          controller.fitCamera(CameraFit.coordinates(coordinates: pts, padding: EdgeInsets.all(60 * widget.unit), maxZoom: 17));
+          controller.fitCamera(CameraFit.coordinates(coordinates: pts, padding: _fitPadding, maxZoom: 17));
           controller.rotate(0);
           _fitted = true;
         } else if (pts.length == 1) {
@@ -418,7 +439,8 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
   Future<void> _styleLoaded() async {
     final m = _ml;
     if (m == null || !mounted) return;
-    final u = widget.unit, k = _k;
+    final k = _k, dpr = MediaQuery.devicePixelRatioOf(context);
+    final (tripW, routeW, casingW) = _lines;
     _mlReady = false;
     // a newer style load (another style, another map) takes over from this one
     final run = ++_styleRuns;
@@ -443,10 +465,10 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
       // the truck turns with the map (pointing along the heading, so up while heading up); the pin
       // stays upright
       await m.addImage(_meImage,
-          await _iconPng(Icons.navigation, Colors.white, Rv.circle * k, Rv.iconSmall * k, disc: Rv.blue, discSide: Rv.chip * k, halo: _halo, ring: Rv.s2 * k),
-          false, 3);
-      await m.addImage(_pinImage, await _iconPng(Icons.location_on, navPinColor, Rv.touch * k, Rv.touch * k), false, 3);
-      await m.addImage(_chargerImage, await _iconPng(Icons.bolt, Rv.bg, Rv.chip * k, Rv.iconSmall * k, disc: navChargerColor, ring: Rv.s2 * k), false, 3);
+          await _iconPng(Icons.navigation, Colors.white, Rv.circle * k, Rv.iconSmall * k, dpr, disc: Rv.blue, discSide: Rv.chip * k, halo: _halo, ring: Rv.s2 * k),
+          false, dpr);
+      await m.addImage(_pinImage, await _iconPng(Icons.location_on, navPinColor, Rv.touch * k, Rv.touch * k, dpr), false, dpr);
+      await m.addImage(_chargerImage, await _iconPng(Icons.bolt, Rv.bg, Rv.chip * k, Rv.iconSmall * k, dpr, disc: navChargerColor, ring: Rv.s2 * k), false, dpr);
       await m.addGeoJsonSource(_tripSource, _noFeatures);
       await m.addGeoJsonSource(_stopsSource, _noFeatures);
       await m.addGeoJsonSource(_routeSource, _noFeatures);
@@ -458,21 +480,21 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
       await m.addLineLayer(
         _tripSource,
         'riview-trip',
-        ml.LineLayerProperties(lineColor: _hex(navRouteColor), lineWidth: 6 * u, lineOpacity: 0.8, lineCap: 'round', lineDasharray: [0.1, 2.2]),
+        ml.LineLayerProperties(lineColor: _hex(navRouteColor), lineWidth: tripW, lineOpacity: 0.8, lineCap: 'round', lineDasharray: [0.1, 2.2]),
         belowLayerId: below,
         enableInteraction: false,
       );
       await m.addLineLayer(
         _routeSource,
         'riview-route-casing',
-        ml.LineLayerProperties(lineColor: _hex(const Color(0xFF0B3C8C)), lineWidth: 15 * u, lineJoin: 'round', lineCap: 'round'),
+        ml.LineLayerProperties(lineColor: _hex(const Color(0xFF0B3C8C)), lineWidth: casingW, lineJoin: 'round', lineCap: 'round'),
         belowLayerId: below,
         enableInteraction: false,
       );
       await m.addLineLayer(
         _routeSource,
         'riview-route',
-        ml.LineLayerProperties(lineColor: _hex(navRouteColor), lineWidth: 9 * u, lineJoin: 'round', lineCap: 'round'),
+        ml.LineLayerProperties(lineColor: _hex(navRouteColor), lineWidth: routeW, lineJoin: 'round', lineCap: 'round'),
         belowLayerId: below,
         enableInteraction: false,
       );
@@ -624,7 +646,7 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
       ];
       if (pts.isEmpty) return;
       final b = routeBounds(pts);
-      final p = 60 * widget.unit;
+      final p = _fitPadding;
       final spread = b.northeast.latitude - b.southwest.latitude + b.northeast.longitude - b.southwest.longitude;
       _fitted = true;
       unawaited(_quietly(() async {
@@ -633,7 +655,7 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
         if (spread < 0.0005) {
           await m.animateCamera(ml.CameraUpdate.newLatLngZoom(ml.LatLng(pts.first.latitude, pts.first.longitude), _vectorZoom));
         } else {
-          await m.animateCamera(ml.CameraUpdate.newLatLngBounds(b, left: p, top: p, right: p, bottom: p));
+          await m.animateCamera(ml.CameraUpdate.newLatLngBounds(b, left: p.left, top: p.top, right: p.right, bottom: p.bottom));
         }
       }()));
       return;
@@ -765,15 +787,21 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
     final me = _me;
     final dest = _dest;
     final route = [for (final (lat, lon) in st.navRoute) LatLng(lat, lon)];
-    // a short map (a phone held upright, while searching): only Recentre, as in Apple Maps;
-    // pinching zooms
-    return LayoutBuilder(builder: (context, c) => _stack(u, me, dest, route, short: c.maxHeight < 300));
+    // a short map (a phone held upright, while searching, a wide phone): only Recentre, as in Apple Maps;
+    // pinching zooms. Short when the GPS pill over the whole button column would not fit
+    final k = _k;
+    final pill = Rv.s8 * 2 + Rv.caption.fontSize! * Rv.caption.height!;
+    final column = 4 * Rv.circle + 2 * Rv.s16 + Rv.s8;
+    final needed = (Rv.s12 + pill + Rv.s12 + column + Rv.s32) * k + widget.obscured.vertical;
+    return LayoutBuilder(builder: (context, c) => _stack(u, me, dest, route, short: c.maxHeight < needed));
   }
 
   Widget _stack(double u, LatLng? me, LatLng? dest, List<LatLng> route, {required bool short}) {
     final vector = _vector(context);
     final k = _k;
     final trip = st.rivian?.trip;
+    final (tripW, routeW, casingW) = _lines;
+    final ob = widget.obscured;
     if (!vector && _ml != null) {
       // back to the raster map (the style failed): the MapLibre map is gone
       _ml = null;
@@ -811,14 +839,14 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
               PolylineLayer(polylines: [
                 Polyline(
                   points: [for (final (lat, lon) in trip.outline) LatLng(lat, lon)],
-                  strokeWidth: 6 * u,
+                  strokeWidth: tripW,
                   color: navRouteColor.withValues(alpha: 0.8),
                   pattern: const StrokePattern.dotted(),
                 ),
               ]),
             if (route.length >= 2)
               PolylineLayer(polylines: [
-                Polyline(points: route, strokeWidth: 9 * u, color: navRouteColor, borderStrokeWidth: 3 * u, borderColor: const Color(0xFF0B3C8C)),
+                Polyline(points: route, strokeWidth: routeW, color: navRouteColor, borderStrokeWidth: (casingW - routeW) / 2, borderColor: const Color(0xFF0B3C8C)),
               ]),
             MarkerLayer(markers: [
               for (final stop in trip?.ahead ?? const <RivianStop>[])
@@ -863,41 +891,48 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
           child: Center(child: _meMarker(const ValueKey('navMeFollow'))),
         ),
       // Mapbox and OpenStreetMap must be credited on the map
+      // (the mini map keeps its own unit's)
       Positioned(
-        right: 8 * u,
-        bottom: 6 * u,
-        child: Text(mapAttribution, style: TextStyle(color: const Color(0xB3FFFFFF), fontSize: (widget.interactive ? 14 : 10) * u)),
+        right: widget.interactive ? Rv.s8 * k : 8 * u,
+        bottom: widget.interactive ? Rv.s4 * k : 6 * u,
+        child: Text(mapAttribution,
+            style: TextStyle(color: const Color(0xB3FFFFFF), fontSize: widget.interactive ? Rv.label.fontSize! * k : 10 * u)),
       ),
       if (!widget.tiles)
-        Center(
-          child: Padding(
-            // clear of the buttons down the right
-            padding: EdgeInsets.symmetric(horizontal: (Rv.circle + Rv.s12 + Rv.s16) * k),
-            child: Text(
-              'No map: add a Mapbox token in Settings › Navigation',
-              key: const ValueKey('navNoKey'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: const Color(0x99FFFFFF), fontSize: 15 * k),
+        Padding(
+          // in the part of the map the floating UI leaves free
+          padding: ob,
+          child: Center(
+            child: Padding(
+              // clear of the buttons down the right
+              padding: EdgeInsets.symmetric(horizontal: (Rv.circle + Rv.s12 + Rv.s16) * k),
+              child: Text(
+                'No map: add a Mapbox token in Settings › Navigation',
+                key: const ValueKey('navNoKey'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: const Color(0x99FFFFFF), fontSize: Rv.body.fontSize! * k),
+              ),
             ),
           ),
         ),
       if (me == null)
         Positioned(
-          top: Rv.s12 * k,
-          right: Rv.s12 * k,
+          // below a floating search pill
+          top: ob.top + Rv.s12 * k,
+          right: ob.right + Rv.s12 * k,
           child: Container(
             key: const ValueKey('navNoGps'),
             padding: EdgeInsets.symmetric(horizontal: Rv.s12 * k, vertical: Rv.s8 * k),
             decoration: BoxDecoration(
                 color: const Color(0xE6000000), borderRadius: BorderRadius.circular(Rv.rPill), border: Border.all(color: const Color(0x29FFFFFF))),
-            child: Text('Waiting for the comma\'s GPS', style: TextStyle(color: Rv.text2, fontSize: 13 * k)),
+            child: Text('Waiting for the comma\'s GPS', style: TextStyle(color: Rv.text2, fontSize: Rv.caption.fontSize! * k)),
           ),
         ),
       if (widget.interactive)
         Positioned(
           // down the right, clear of the panel on the left and of the credit line under them
-          right: Rv.s12 * k,
-          bottom: (short ? Rv.s20 : Rv.s32) * k,
+          right: ob.right + Rv.s12 * k,
+          bottom: ob.bottom + (short ? Rv.s20 : Rv.s32) * k,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             // Night/Day: on the night map a sun and Day, on the day map a moon and Night; a wider
             // gap so it is not hit while zooming
@@ -935,7 +970,7 @@ class NavMapState extends State<NavMap> with SingleTickerProviderStateMixin {
               : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Icon(icon, color: Rv.text, size: Rv.iconSmall * k),
                   SizedBox(height: Rv.s2 * k),
-                  Text(label, style: Rv.label.copyWith(color: Rv.text, fontSize: 10 * k, letterSpacing: 0.2)),
+                  Text(label, style: Rv.label.copyWith(color: Rv.text, fontSize: Rv.label.fontSize! * k, letterSpacing: 0.2)),
                 ]),
         ),
       ),

@@ -47,7 +47,7 @@ class VehicleTopDownPainter extends CustomPainter {
     final x0 = (size.width - w * s) / 2, y0 = (size.height - l * s) / 2;
     double x(double m) => x0 + m * s;
     double y(double m) => y0 + m * s;
-    final stroke = max(1.5, 0.012 * s);
+    final stroke = 0.04 * s;
     Paint fill(Color c) => Paint()..color = c;
     Paint outline(Color c, [double? width]) => Paint()
       ..color = c
@@ -125,7 +125,7 @@ class VehicleTopDownPainter extends CustomPainter {
       // one long roof with its split glass panel, the roof rails, the spoiler, the rear glass
       canvas.drawRRect(box(0.24, 2.14, w - 0.48, 2.42, 0.10), fill(_panel));
       canvas.drawRRect(box(0.38, 2.24, w - 0.76, 1.55, 0.07), fill(_glass));
-      canvas.drawLine(Offset(x(0.38), y(3.18)), Offset(x(w - 0.38), y(3.18)), outline(_panel, 3));
+      canvas.drawLine(Offset(x(0.38), y(3.18)), Offset(x(w - 0.38), y(3.18)), outline(_panel, 0.08 * s));
       for (final rx in [0.30, w - 0.34]) {
         canvas.drawRRect(box(rx, 2.30, 0.04, 2.2, 0.01), fill(_edge));
       }
@@ -144,7 +144,7 @@ class VehicleTopDownPainter extends CustomPainter {
     for (final (pos, axle) in [('fl', fa), ('fr', fa), ('rl', ra), ('rr', ra)]) {
       final paint = wheels[pos] ?? (fill: null, color: const Color(0xFFBFBFBF));
       final left = pos[1] == 'l';
-      final wx = left ? x(0) - tireW - 2 : x(w) + 2;
+      final wx = left ? x(0) - tireW - 0.05 * s : x(w) + 0.05 * s;
       final r = RRect.fromLTRBR(wx, y(axle) - tireL / 2, wx + tireW, y(axle) + tireL / 2, Radius.circular(tireW * 0.3));
       final level = paint.fill;
       if (level == null) {
@@ -171,14 +171,15 @@ class VehicleTopDownPainter extends CustomPainter {
 }
 
 /// the last drives' efficiency as bars with the value inside, the drive in progress as a white bar labelled Now, and a
-/// dashed line at the average. Sizes are Rv points times [scale]
+/// dashed line at the average. Sizes are Rv points times [scale]; the labels in [fontFamily] (the app's, so no tofu)
 class EfficiencyChartPainter extends CustomPainter {
   final List<double> drives;  // in the driver's units, oldest first
   final double? now;
   final double? average;
   final double scale;
+  final String? fontFamily;
 
-  const EfficiencyChartPainter({required this.drives, this.now, this.average, required this.scale});
+  const EfficiencyChartPainter({required this.drives, this.now, this.average, required this.scale, this.fontFamily});
 
   static const _barColor = Rv.blue;
   static const _avgColor = Rv.orange;
@@ -189,7 +190,7 @@ class EfficiencyChartPainter extends CustomPainter {
     final values = [...drives, if (now != null) now!];
     if (values.isEmpty) return;
     final u = scale;
-    final axisW = 24 * u, labelH = 16 * u, top = 8 * u;
+    final axisW = 24 * u, labelH = 16 * u, top = 8 * u, font = Rv.label.fontSize! * u;
     final baseY = size.height - labelH;
     final top0 = max(values.reduce(max), average ?? 0) * 1.12;
     final maxV = max(top0, 0.5);
@@ -201,7 +202,7 @@ class EfficiencyChartPainter extends CustomPainter {
     final step = axisStep(maxV.toDouble());
     for (var v = step; v < maxV; v += step) {
       canvas.drawLine(Offset(axisW, yOf(v)), Offset(size.width, yOf(v)), grid);
-      _text(canvas, step < 1 ? v.toStringAsFixed(1) : v.toStringAsFixed(0), Offset(0, yOf(v)), 11 * u, _labelColor, align: _Align.leftMiddle);
+      _text(canvas, step < 1 ? v.toStringAsFixed(1) : v.toStringAsFixed(0), Offset(0, yOf(v)), font, _labelColor, align: _Align.leftMiddle);
     }
     final avg = average;
     if (avg != null) {
@@ -225,10 +226,10 @@ class EfficiencyChartPainter extends CustomPainter {
       canvas.drawRRect(rect, Paint()..color = isNow ? Colors.white : _barColor);
       final insideTop = yOf(v) + 4 * u;
       if (baseY - insideTop > 14 * u && barW > 20 * u) {
-        _text(canvas, v.toStringAsFixed(1), Offset(left + barW / 2, insideTop), 11 * u, const Color(0xFF0B0C0D),
+        _text(canvas, v.toStringAsFixed(1), Offset(left + barW / 2, insideTop), font, const Color(0xFF0B0C0D),
             align: _Align.topCentre, bold: true);
       }
-      if (isNow) _text(canvas, 'Now', Offset(left + barW / 2, baseY + 4 * u), 11 * u, Colors.white, align: _Align.topCentre, bold: true);
+      if (isNow) _text(canvas, 'Now', Offset(left + barW / 2, baseY + 4 * u), font, Colors.white, align: _Align.topCentre, bold: true);
     }
   }
 
@@ -244,7 +245,7 @@ class EfficiencyChartPainter extends CustomPainter {
 
   void _text(Canvas canvas, String s, Offset at, double size, Color color, {required _Align align, bool bold = false}) {
     final tp = TextPainter(
-      text: TextSpan(text: s, style: TextStyle(color: color, fontSize: size, fontWeight: bold ? FontWeight.w800 : FontWeight.w700)),
+      text: TextSpan(text: s, style: TextStyle(fontFamily: fontFamily, color: color, fontSize: size, fontWeight: bold ? FontWeight.w800 : FontWeight.w700)),
       textDirection: TextDirection.ltr,
     )..layout();
     final o = switch (align) {
@@ -257,7 +258,7 @@ class EfficiencyChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(EfficiencyChartPainter old) =>
-      old.now != now || old.average != average || old.scale != scale || !_listEquals(old.drives, drives);
+      old.now != now || old.average != average || old.scale != scale || old.fontFamily != fontFamily || !_listEquals(old.drives, drives);
 
   static bool _listEquals(List<double> a, List<double> b) {
     if (a.length != b.length) return false;

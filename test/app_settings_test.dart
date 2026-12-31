@@ -56,11 +56,10 @@ void main() {
       expect(b.navSaved.single.name, 'Coffee');
     });
 
-    test('defaults: a 12 hour clock, the speed limit on Auto, Details closed', () {
+    test('defaults: a 12 hour clock, the speed limit on Auto', () {
       final s = AppSettings();
       expect(s.clockMode, ClockMode.h12);
       expect(s.speedLimitDisplay, SpeedLimitDisplay.auto);
-      expect(s.detailsOpen, isFalse);
     });
 
     test('a clock setting saved by an older build is ignored', () async {
@@ -129,17 +128,6 @@ void main() {
         ..roadNameEnabled = true
         ..roadName = '';
       expect(st.showRoadName, isFalse);  // no name from the maps
-    });
-
-    test('the app always opens with Details off, whatever it was last time', () async {
-      SharedPreferences.setMockInitialValues({'details_open': true});
-      final a = AppSettings();
-      await a.load();
-      expect(a.detailsOpen, isFalse);
-      await a.setDetailsOpen(true);
-      final b = AppSettings();
-      await b.load();
-      expect(b.detailsOpen, isFalse);
     });
   });
 

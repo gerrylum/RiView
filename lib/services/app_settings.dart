@@ -133,10 +133,6 @@ class AppSettings extends ChangeNotifier {
   /// the last brightness set by hand, for the slider while Auto is on
   double manualBrightness = 0.6;
 
-  /// the Details view is showing instead of the full camera view; the app always opens on the
-  /// plain driving view
-  bool detailsOpen = false;
-
   /// Record keeps this many seconds from before a tap (0: no buffer)
   int recordBufferSeconds = 60;
 
@@ -276,12 +272,6 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setShowRoadName(bool value) => setShows(DriveSection.roadName, value);
-
-  Future<void> setDetailsOpen(bool value) async {
-    if (value == detailsOpen) return;
-    detailsOpen = value;
-    notifyListeners();
-  }
 
   Future<void> setRecordBufferSeconds(int value) async {
     if (value == recordBufferSeconds) return;

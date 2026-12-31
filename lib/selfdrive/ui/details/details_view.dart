@@ -1,5 +1,5 @@
 // Details view — everything from the old Detailed layout, with the camera in a small
-// window. Opened from Details in the menu column; the menu and status bar stay.
+// window. The Road screen's second page, swiped to from the driving view.
 //
 //   row 1: STEERING (wide)                          | camera window (16:9, PipLayout)
 //   row 2: LONGITUDINAL | LEAD | DRIVER & ROAD (three equal cards)
@@ -20,7 +20,7 @@ import 'package:opview/selfdrive/ui/onroad/throttled.dart';
 import 'package:opview/selfdrive/ui/style/rv.dart';
 import 'package:opview/selfdrive/ui/ui_state.dart';
 
-/// upright, the gap between the four condensed cards under the camera (iOS points)
+/// upright, the gap between the four condensed cards (iOS points)
 const detailsCompactGap = Rv.s8;
 
 // what a card's parts take, in tokens (times k): its padding and title row over the body, a _kv row (its text, s4
@@ -89,8 +89,8 @@ const detailsGapTooClose = 0.8;  // s
 const detailsGapClose = 1.4;     // s
 const detailsGapScale = 3.0;     // s at the right end of the bar
 
-/// a Rivian's Road screen is on its TRUCK/SUV page (Rivian's data) rather than the driving view; for this run of the app
-final detailsTruckPage = ValueNotifier<bool>(false);
+/// the Road screen's page: 0 the driving view, 1 Details, 2 a Rivian's TRUCK/SUV page; for this run of the app
+final roadPage = ValueNotifier<int>(0);
 
 class DetailsView extends StatelessWidget {
   final UIState uiState;
@@ -153,7 +153,7 @@ class _Cards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cam = camera;
-    if (cam == null) return compact();
+    if (cam == null) return compact(context);
     // the full camera's shape, smaller; detailsGrid sizes its cell to it (centred only where the wide card's least stops it)
     final window = Center(
       child: AspectRatio(
@@ -168,7 +168,8 @@ class _Cards extends StatelessWidget {
 
   /// the four cards as rows of their key figures, in the room the shell keeps for them under the camera: the page with
   /// the video never scrolls
-  Widget compact() {
+  Widget compact(BuildContext context) {
+    final titleWidth = _titleWidth(context);
     final (String mode, Color modeColor) = _mode();
     final on = st.latActive;
     final lead = enhancedShowsLead(st.status) ? st.activeLead : null;
@@ -186,7 +187,7 @@ class _Cards extends StatelessWidget {
     final signal = st.leftBlinker ? '◀ SIGNAL' : (st.rightBlinker ? 'SIGNAL ▶' : null);
     final bsm = [if (st.leftBlindspot) 'BSM L', if (st.rightBlindspot) 'BSM R'];
     final rows = [
-      _row('STEERING', [
+      _row(titleWidth, 'STEERING', [
         (mode, modeColor),
         if (on && st.lateralSaturated) ('SATURATED', _orange),
       ], [
@@ -194,14 +195,14 @@ class _Cards extends StatelessWidget {
         _fig('ACTUAL', formatSteeringAngle(st.steeringAngleDeg), color: _blue),
         _fig('TORQUE', on ? '${(st.torqueOutput * 100).round()}%' : detailedNoValue),
       ]),
-      _row('SPEED', [
+      _row(titleWidth, 'SPEED', [
         (st.cruiseEnabled ? 'ACC ON' : 'ACC OFF', st.cruiseEnabled ? _green : _dim),
       ], [
         _fig('COMMAND', st.longActive ? _accel(st.accelCommand) : detailedNoValue),
         _fig('ACTUAL', _accel(st.aEgo)),
         _fig('PEDALS', pedals.isEmpty ? detailedNoValue : pedals.join('+'), color: pedals.isEmpty ? _dim : _orange),
       ]),
-      _row('LEAD', [
+      _row(titleWidth, 'LEAD', [
         if (lead != null) (st.leadRadarRecent ? 'RADAR' : 'VISION', _blue),
       ], [
         // DISTANCE is cut off in a row of four figures on a phone held upright
@@ -213,7 +214,7 @@ class _Cards extends StatelessWidget {
         _fig('IMPACT', ttl != null && ttl < 99 ? '${ttl.toStringAsFixed(1)} s' : (lead == null ? enhancedNoLeadValue : detailedNoValue),
             color: lead == null ? _dim : Rv.text),
       ]),
-      _row('DRIVER', [
+      _row(titleWidth, 'DRIVER', [
         if (seen) st.dmFaceDetected ? ('FACE', _green) : ('NO FACE', _orange),
         if (signal != null) (signal, _orange),
         for (final b in bsm) (b, _orange),
@@ -233,23 +234,51 @@ class _Cards extends StatelessWidget {
     });
   }
 
-  /// a card as one row: the title over its first tag on the left, four figure slots across (so every row's columns line
-  /// up), any further tags after them
-  Widget _row(String title, List<(String, Color)> tags, List<Widget> figures) {
+  /// the title column: as wide as the longest title in the font the cards inherit, so no title is cut and every row's
+  /// figures line up
+  double _titleWidth(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(_ts(Rv.headline));
+    return [
+      for (final t in const ['STEERING', 'SPEED', 'LEAD', 'DRIVER'])
+        (TextPainter(
+          text: TextSpan(text: _sentence(t), style: style),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout())
+            .width,
+    ].reduce(max).ceilToDouble();
+  }
+
+  /// a card as one row: the title over its first tag on the left, the figures across the rest, any further tags after
+  /// them
+  Widget _row(double titleWidth, String title, List<(String, Color)> tags, List<Widget> figures) {
     return Container(
       key: ValueKey('detailsCard_$title'),
       padding: EdgeInsets.symmetric(horizontal: Rv.cardPad * k),
       decoration: Rv.cardBox(k),
       child: Row(children: [
-        Expanded(
-          flex: 2,
+        SizedBox(
+          width: titleWidth,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
             Text(_sentence(title), maxLines: 1, overflow: TextOverflow.ellipsis, style: _ts(Rv.headline)),
-            for (final (text, color) in tags.take(1)) ...[SizedBox(height: Rv.s2 * k), _tag(text, color)],
+            // a tag wider than the title shrinks to its width
+            for (final (text, color) in tags.take(1)) ...[
+              SizedBox(height: Rv.s2 * k),
+              FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: _tag(text, color)),
+            ],
           ]),
         ),
-        for (var i = 0; i < 4; i++)
-          Expanded(flex: 3, child: Padding(padding: EdgeInsets.only(right: Rv.s8 * k), child: i < figures.length ? figures[i] : null)),
+        SizedBox(width: Rv.s12 * k),
+        // the figures across the rest of the card: the first at the title column, the last at the card's edge, the others
+        // evenly between, so every row's first and last columns line up
+        Expanded(
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            for (var i = 0; i < figures.length; i++)
+              Flexible(
+                child: Padding(padding: EdgeInsets.only(right: i < figures.length - 1 ? Rv.s8 * k : 0), child: figures[i]),
+              ),
+          ]),
+        ),
         for (final (text, color) in tags.skip(1)) ...[SizedBox(width: Rv.s4 * k), _tag(text, color)],
       ]),
     );

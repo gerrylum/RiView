@@ -105,7 +105,7 @@ Widget _truck(UIState st) => MaterialApp(home: Scaffold(body: TruckView(uiState:
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  tearDown(() => detailsTruckPage.value = false);
+  tearDown(() => roadPage.value = 0);
 
   group('data', () {
     test('rivianState and powerSplit arrive through the adapter', () {

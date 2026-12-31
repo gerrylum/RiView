@@ -11,6 +11,10 @@ import 'package:opview/selfdrive/ui/style/rv.dart';
 /// a dot's size and the gap between dots, in points
 const _dot = 6.0;
 
+/// the pill's width for [count] pages, in points (times Rv.scale): its padding, the current page's dash, the other dots
+/// and the gaps between them, its border
+double pageDotsWidth(int count) => 2 * Rv.s16 + Rv.s20 + (count - 1) * 2 * _dot + 2;
+
 /// how long the pill stays after the pages appear or stop moving
 const pageDotsShowTime = Duration(seconds: 3);
 
@@ -26,7 +30,11 @@ class PageDots extends StatefulWidget {
   /// the pages' controller: any swipe brings the pill back
   final Listenable? swiped;
 
-  const PageDots({super.key, required this.count, required this.current, required this.labels, required this.onTap, this.swiped});
+  /// always shown: the pill has a slot of its own in the status bar (sideways), so it covers nothing
+  final bool stay;
+
+  const PageDots(
+      {super.key, required this.count, required this.current, required this.labels, required this.onTap, this.swiped, this.stay = false});
 
   @override
   State<PageDots> createState() => _PageDotsState();
@@ -50,7 +58,7 @@ class _PageDotsState extends State<PageDots> {
       old.swiped?.removeListener(_show);
       widget.swiped?.addListener(_show);
     }
-    if (old.current != widget.current) _show();
+    if (old.current != widget.current || old.stay != widget.stay) _show();
   }
 
   @override
@@ -67,7 +75,7 @@ class _PageDotsState extends State<PageDots> {
   }
 
   void _away() {
-    if (mounted) setState(() => _shown = false);
+    if (mounted && !widget.stay) setState(() => _shown = false);
   }
 
   @override

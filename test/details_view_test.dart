@@ -124,39 +124,27 @@ void main() {
     });
   });
 
-  group('from the menu', () {
-    testWidgets('Details opens from the status bar, and a second tap goes back', (tester) async {
+  group('on the Road screen', () {
+    testWidgets('Details is the page after the driving view: a swipe there and back', (tester) async {
+      addTearDown(() => roadPage.value = 0);
       _screen(tester, 1920, 1000);
-      final settings = AppSettings();
-      await tester.pumpWidget(_shell(createMockUIState(), settings));
+      await tester.pumpWidget(_shell(createMockUIState(), AppSettings()));
       expect(find.byType(EnhancedLayout), findsOneWidget);
+      expect(find.byKey(const ValueKey('statusDetails')), findsNothing, reason: 'no button: a swipe');
       expect(tester.widget<MenuRail>(find.byType(MenuRail)).active, isNull);
-
-      expect(find.byKey(const ValueKey('menu_details')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('statusDetails')));
-      await tester.pump();
-      expect(settings.detailsOpen, isTrue);
-      expect(find.byType(DetailsView), findsOneWidget);
-      expect(find.byType(EnhancedLayout), findsNothing);
+      final pages = find.byKey(const ValueKey('roadPages'));
+      await tester.drag(pages, const Offset(-1000, 0));
+      await tester.pumpAndSettle();
+      expect(roadPage.value, 1);
+      expect(find.byType(DetailsView).hitTestable(), findsOneWidget);
       // the menu and the status bar stay
-      expect(find.byKey(const ValueKey('statusBar')), findsOneWidget);
+      // one bar, at the screen's bottom (it takes no touches: a swipe on it moves the pages)
+      expect(tester.getRect(find.byKey(const ValueKey('statusBar'))).bottom, closeTo(1000, 0.5));
       expect(tester.takeException(), isNull);
-
-      await tester.tap(find.byKey(const ValueKey('statusDetails')));
-      await tester.pump();
-      expect(settings.detailsOpen, isFalse);
-      expect(find.byType(DetailsView), findsNothing);
-      expect(find.byType(EnhancedLayout), findsOneWidget);
-    });
-
-    testWidgets('the app opens on the plain driving view, even if Details was open last time', (tester) async {
-      _screen(tester, 1920, 1000);
-      final first = AppSettings();
-      await first.setDetailsOpen(true);
-      final settings = AppSettings();
-      await settings.load();
-      await tester.pumpWidget(_shell(createMockUIState(), settings));
-      expect(find.byType(DetailsView), findsNothing);
+      await tester.drag(pages, const Offset(1000, 0));
+      await tester.pumpAndSettle();
+      expect(roadPage.value, 0);
+      expect(find.byType(EnhancedLayout).hitTestable(), findsOneWidget);
     });
   });
 }

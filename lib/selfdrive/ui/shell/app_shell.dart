@@ -142,8 +142,10 @@ class _AppShellState extends State<AppShell> {
   bool _wasConnected = false;
   late bool _rivian = uiState.brand == 'rivian';
 
-  /// the Road screen's pages, on a Rivian; the TRUCK page is kept while the app runs
-  late final _pager = PageController(initialPage: detailsTruckPage.value ? 1 : 0);
+  /// the Road screen's pages; made anew with them (turning the phone or a Rivian changes which there are), on the
+  /// page shown last (roadPage)
+  PageController _pager = PageController();
+  (bool, bool)? _pagerFor;
   bool _explaining = false;
 
   // the camera alone, without the menu and status bar: a tap on the driving view
@@ -192,7 +194,7 @@ class _AppShellState extends State<AppShell> {
 
   // connected: start keeping the buffer (the first time ever, after the explainer)
   void _onUiState() {
-    // a Rivian (opviewParams): the Road screen gets its TRUCK page
+    // a Rivian (opviewParams): the Road screen gets its TRUCK page too
     final rivian = uiState.brand == 'rivian';
     if (rivian != _rivian) setState(() => _rivian = rivian);
     final connected = uiState.isConnected;
@@ -316,8 +318,7 @@ class _AppShellState extends State<AppShell> {
       body: SafeArea(bottom: false, child: LayoutBuilder(builder: (context, constraints) {
         final phone = isPhoneScreen(screen);
         final upright = constraints.maxHeight > constraints.maxWidth;
-        // upright, Details shows under the camera; sideways it takes the camera's place
-        final cameraTappable = _page == null && (upright || !settings.detailsOpen) && uiState.isConnected;
+        final cameraTappable = _page == null && uiState.isConnected;
         final videoOnly = _videoOnly && cameraTappable;
         // what Record captures: the camera area and status bar, wherever they are on the screen
         if (r != null) {
@@ -355,7 +356,6 @@ class _AppShellState extends State<AppShell> {
           onSetManualHost: widget.onSetManualHost,
           currentHost: widget.currentHost,
           settings: settings,
-          details: settings.detailsOpen && !upright,
           phone: phone,
           onOpenSettings: _openSettings,
           mapTiles: widget.mapTiles,
@@ -367,35 +367,18 @@ class _AppShellState extends State<AppShell> {
           onTap: cameraTappable ? () => setState(() => _videoOnly = !_videoOnly) : null,
           child: camera,
         );
-        void toggleDetails() => settings.setDetailsOpen(!settings.detailsOpen);
-        // green exactly while the Details panels are on screen: sideways, the connecting screen covers them
-        final detailsLive = settings.detailsOpen && _page == null && !videoOnly && (upright || uiState.isConnected) && !(_rivian && detailsTruckPage.value);
-        // sideways: the status bar (or, hidden, Details alone) under the camera. On a Rivian's Road screen it is part of
-        // the driving page and swipes with it, as the tiles do upright
-        final barOnPage = !upright && _page == null && _rivian && !videoOnly;
-        // a phone sideways with a Rivian's pages showing: the dots are drawn by the shell, at the screen's bottom
-        final phoneDots = phone && barOnPage;
-        Widget? bar() {
-          if (statusShown && !upright && (!phone || _page == null)) {
-            return StatusBar(
-              uiState: uiState,
-              clockMode: settings.clockMode,
-              onDetails: _page == null ? toggleDetails : null,
-              detailsOn: detailsLive,
-              phone: phone,
-            );
-          }
-          // the status bar hidden: Details keeps its place on the Road screen
-          if (!upright && _page == null && !videoOnly) {
-            return Container(
-              color: shellBarColor,
-              padding: EdgeInsets.symmetric(horizontal: Rv.s8 * k, vertical: Rv.s4 * k),
-              alignment: Alignment.centerLeft,
-              child: DetailsButton(on: detailsLive, onTap: toggleDetails, phone: phone),
-            );
-          }
-          return null;
-        }
+        // sideways: the status bar under the camera. On the Road screen it is under the pages, the dots centred in it
+        final barOnPage = !upright && _page == null && statusShown && !videoOnly;
+        Widget? bar() => statusShown && !upright && (!phone || _page == null)
+            ? StatusBar(
+                uiState: uiState,
+                clockMode: settings.clockMode,
+                // on the Road pages the dots sit at the bar's centre: a slot of their own, so they cover no figure
+                centreGap: barOnPage ? (pageDotsWidth(_shown(upright).length) + 2 * Rv.s8) * k : 0,
+              )
+            : null;
+        // the room the bar takes under the driving and Details pages: one bar over both (_roadPages)
+        Widget withBar(Widget page) => barOnPage ? Padding(padding: EdgeInsets.only(bottom: Rv.statusBar * k), child: page) : page;
         final main = KeyedSubtree(
           key: _captureKey,
           child: Column(
@@ -411,28 +394,36 @@ class _AppShellState extends State<AppShell> {
                   Offstage(
                     offstage: _page != null,
                     child: _roadPages(
-                      dotsHere: !phoneDots,
                       upright: upright,
-                      // what DRIVE keeps under its camera: the status bar, or hidden, the Details button's strip
-                      barHeight: barOnPage ? (statusShown ? Rv.statusBar : Rv.touch + 2 * Rv.s4) * k : null,
+                      // what DRIVE keeps under its camera: the status bar
+                      barHeight: barOnPage ? Rv.statusBar * k : null,
+                      bar: barOnPage ? bar() : null,
                       phone: phone,
-                      single: !_rivian || videoOnly,
+                      single: videoOnly,
                       k: k,
+                      // sideways: the cards with the camera in a small window, the same video as the driving page's
+                      details: withBar(AugmentedRoadView(
+                              uiState: uiState,
+                              videoRenderer: widget.videoRenderer,
+                              settings: settings,
+                              details: true,
+                              phone: phone,
+                              onOpenSettings: _openSettings,
+                              mapTiles: widget.mapTiles,
+                            )),
                       drive: upright
-                          // upright, in iOS points: the camera, the comma's figures as tiles, the Details row, then
-                          // Details' four condensed cards. Nothing above the cards moves when Details opens, and the
-                          // page with the video never scrolls
+                          // upright, in iOS points: the camera, the comma's figures as tiles, then Details' four
+                          // condensed cards: all on one page, which never scrolls
                           ? Padding(
                               padding: EdgeInsets.symmetric(horizontal: Rv.edge * k),
                               child: LayoutBuilder(builder: (context, c) {
                                 final w = c.maxWidth;
-                                // what the camera can't have: the tiles, the Details row (a field's height) and four 44 pt card rows
-                                final gaps = 5 - (statusShown ? 0 : 1);
-                                // what the camera can't have: the tiles, the Details row and four card rows; on a short phone
-                                // (an iPhone SE) 44 pt tiles and 40 pt card rows, which aren't buttons, before the camera crops
-                                // (tile and row in pixels, k applied)
+                                final gaps = 4 - (statusShown ? 0 : 1);
+                                // what the camera can't have: the tiles and four card rows; on a short phone (an iPhone SE)
+                                // 44 pt tiles and 40 pt card rows, which aren't buttons, before the camera crops (tile and
+                                // row in pixels, k applied)
                                 double fixedFor(double tile, double row) =>
-                                    (statusShown ? 2 * tile + Rv.s8 * k : 0) + Rv.touch * k + 4 * row + 3 * detailsCompactGap * k;
+                                    (statusShown ? 2 * tile + Rv.s8 * k : 0) + 4 * row + 3 * detailsCompactGap * k;
                                 final short = c.maxHeight - fixedFor(Rv.circle * k, Rv.touch * k) - gaps * Rv.s4 * k < w / 2;
                                 final tileHeight = (short ? Rv.touch : Rv.circle) * k;
                                 final free = c.maxHeight - fixedFor(tileHeight, (short ? Rv.s40 : Rv.touch) * k);
@@ -455,7 +446,6 @@ class _AppShellState extends State<AppShell> {
                                   SizedBox(height: gap),
                                   cameraBox,
                                   SizedBox(height: gap),
-                                  // the tiles stay with Details open: its cards go under them
                                   if (statusShown) ...[
                                     SizedBox(
                                       height: 2 * tileHeight + Rv.s8 * k,
@@ -465,16 +455,12 @@ class _AppShellState extends State<AppShell> {
                                     ),
                                     SizedBox(height: gap),
                                   ],
-                                  DetailsRow(on: detailsLive, onTap: toggleDetails),
-                                  SizedBox(height: gap),
-                                  Expanded(child: settings.detailsOpen ? DetailsView(uiState: uiState) : const SizedBox.shrink()),
+                                  Expanded(child: DetailsView(uiState: uiState)),
                                   SizedBox(height: gap),
                                 ]);
                               }),
                             )
-                          : barOnPage
-                              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(child: road), if (bar() case final b?) b])
-                              : road,
+                          : withBar(road),
                     ),
                   ),
                   if (_page == ShellPage.gallery && r != null) GalleryView(recorder: r, playback: widget.playback),
@@ -511,10 +497,8 @@ class _AppShellState extends State<AppShell> {
                   ),
                 ),
               ),
-              // upright it is under the camera, and pages get the whole height. Sideways, the
-              // Details switch is first on the left, on the Road screen only: its one place, on
-              // every screen size. A phone shows the bar under Road only (Navigate,
-              // Settings and Gallery want the room)
+              // upright the tiles are under the camera, and pages get the whole height. Sideways off the Road screen, the
+              // bar under the page; a phone shows it under Road only (Navigate, Settings and Gallery want the room)
               if (!barOnPage) if (bar() case final b?) b,
             ],
           ),
@@ -533,8 +517,7 @@ class _AppShellState extends State<AppShell> {
                       menu,
                     ])
                   // a phone sideways: half the upright room at the top, off the screen's edge
-                  : Stack(children: [
-                    Padding(
+                  : Padding(
                       padding: EdgeInsets.only(top: phone ? phoneTopRoom / 2 : 0), // web/index.html's #edgeTop sideways
                       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         menu,
@@ -546,33 +529,39 @@ class _AppShellState extends State<AppShell> {
                         ),
                       ]),
                     ),
-                    // a phone sideways: the dots anchored to the screen's bottom (under the status bar, over the home
-                    // bar's room), as far from it as they are from the camera on a head unit; centred under the pages
-                    if (phoneDots)
-                      Positioned(
-                        left: Rv.rail * k,
-                        right: rightGap,
-                        bottom: (Rv.statusBar - Rv.touch) / 2 * k,
-                        child: Center(child: _dots()),
-                      ),
-                  ]),
         );
       })),
     )));
   }
 
-  /// the Road screen: on a Rivian, swiped between the driving view and the TRUCK page (Rivian's data about the vehicle),
-  /// dots under them saying which, as on the Rivian's own screen. Both are kept, so the video never restarts. [single]
-  /// (another car, the camera alone): the driving view only
+  /// which Road pages there are, as roadPage counts them: the driving view (0), Details sideways (1; upright its cards are
+  /// under the camera) and a Rivian's TRUCK (2)
+  List<int> _shown(bool upright) => [0, if (!upright) 1, if (_rivian) 2];
+
+  /// the Road screen: swiped between the driving view, Details (sideways) and, on a Rivian, the TRUCK page (Rivian's data
+  /// about the vehicle), dots under them saying which, as on the Rivian's own screen. All are kept, so the video never
+  /// restarts. [single] (the camera alone), or upright another car: the driving view only
   Widget _roadPages(
       {required bool upright,
       required bool phone,
       required bool single,
       required Widget drive,
+      required Widget details,
       required double k,
-      bool dotsHere = true,
-      double? barHeight}) {
-    if (single) return drive;
+      double? barHeight,
+      Widget? bar}) {
+    final shown = _shown(upright);
+    if (single || shown.length == 1) {
+      _pagerFor = null;
+      return drive;
+    }
+    // other pages than last time: a new pager, on the page shown last (Details upright is the driving view)
+    if (_pagerFor != (upright, _rivian)) {
+      final old = _pager;
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      _pager = PageController(initialPage: max(0, shown.indexOf(roadPage.value)));
+      _pagerFor = (upright, _rivian);
+    }
     final truck = ThrottledByVersion(
       state: uiState,
       builder: (_) => upright
@@ -588,6 +577,8 @@ class _AppShellState extends State<AppShell> {
       Positioned.fill(
         child: LayoutBuilder(
           builder: (context, c) => ClipRect(
+            // a new pager starts its pages afresh (the camera itself is kept: _roadKey)
+            key: ValueKey(_pagerFor),
             child: OverflowBox(
               alignment: Alignment.centerLeft,
               minWidth: c.maxWidth + pageGap,
@@ -595,9 +586,9 @@ class _AppShellState extends State<AppShell> {
               child: PageView(
                 key: const ValueKey('roadPages'),
                 controller: _pager,
-                onPageChanged: (i) => setState(() => detailsTruckPage.value = i == 1),
+                onPageChanged: (i) => setState(() => roadPage.value = shown[i]),
                 children: [
-                  for (final page in [drive, truck])
+                  for (final page in [drive, if (!upright) details, if (_rivian) truck])
                     KeepPage(child: Padding(padding: EdgeInsets.only(right: pageGap), child: page)),
                 ],
               ),
@@ -605,23 +596,46 @@ class _AppShellState extends State<AppShell> {
           ),
         ),
       ),
-      if (dotsHere)
+      // sideways, one status bar under the driving and Details pages: it stays while they swipe, and goes with Details to
+      // TRUCK. It has nothing to tap, so a swipe on it moves the pages under it
+      if (bar != null)
         Positioned(
           left: 0,
           right: 0,
-          // at the screen's bottom, as upright: a head unit, where the status bar is part of the page, centred over it (it
-          // covers a figure or two only while it shows). A phone sideways: the shell's own (build)
-          bottom: barHeight == null ? Rv.s12 * k : (barHeight - Rv.touch * k) / 2,
-          child: Center(child: _dots()),
+          bottom: 0,
+          child: IgnorePointer(
+            child: LayoutBuilder(
+              builder: (context, c) => AnimatedBuilder(
+                animation: _pager,
+                builder: (context, child) {
+                  // page, not haveDimensions: a rebuilt scroll position (the web build makes them anew mid-swipe) has
+                  // the old one's offset but haveDimensions false, and the bar snapped back onto TRUCK. Null only
+                  // before the first layout
+                  final page = (_pager.positions.length == 1 ? _pager.page : null) ?? _pager.initialPage.toDouble();
+                  return Transform.translate(offset: Offset(-(page - 1).clamp(0.0, 1.0) * (c.maxWidth + pageGap), 0), child: child);
+                },
+                child: bar,
+              ),
+            ),
+          ),
         ),
+      Positioned(
+        left: 0,
+        right: 0,
+        // upright 8 pt over the menu; sideways centred in the status bar's slot, on a phone and a head unit
+        bottom: barHeight == null ? Rv.s8 * k : (barHeight - Rv.touch * k) / 2,
+        child: Center(child: _dots(upright, stay: barHeight != null)),
+      ),
     ]);
   }
 
   /// which of the Road screen's pages shows; any swipe brings the pill back
-  Widget _dots() => PageDots(
-        count: 2,
-        current: detailsTruckPage.value ? 1 : 0,
-        labels: const ['Driving view', 'Vehicle'],
+  /// [stay]: in the status bar's slot (sideways), always shown
+  Widget _dots(bool upright, {bool stay = false}) => PageDots(
+        stay: stay,
+        count: _shown(upright).length,
+        current: max(0, _shown(upright).indexOf(roadPage.value)),
+        labels: [for (final p in _shown(upright)) const ['Driving view', 'Details', 'Vehicle'][p]],
         swiped: _pager,
         onTap: (i) => _pager.animateToPage(i, duration: const Duration(milliseconds: 300), curve: Rv.curve),
       );
